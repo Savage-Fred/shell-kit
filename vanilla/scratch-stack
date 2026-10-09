@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# A private, shared-between-shells scratch stack. Bash 3.2 and standard tools.
+set -euo pipefail
+umask 077
+action=${1:-help}; [ "$#" -eq 0 ] || shift
+case $action in
+    help|-h|--help)
+        cat <<'HELP'
+sk tmp push [FILE|-]  Save bytes from a file or stdin; print the saved path.
+sk tmp list           List saved paths, newest first (no content preview).
+sk tmp path           Print the newest path.
+sk tmp peek           Print the newest content without removing it.
+sk tmp pop            Print the newest content, then remove it on success.
+sk tmp drop           Remove the newest item without printing its content.
+Private files live in XDG_CACHE_HOME/shell-kit/stack (default ~/.cache).
+They persist across shells/reboots until popped, dropped, or cache cleanup.
+HELP
+        exit ;;
+    push) [ "$#" -le 1 ] || { printf 'Usage: sk tmp push [FILE|-]\n' >&2; exit 2; } ;;
+    list|path|peek|pop|drop) [ "$#" -eq 0 ] || exit 2 ;;
+    *) printf 'Unknown scratch action: %s\n' "$action" >&2; exit 2 ;;
+esac
+root=${XDG_CACHE_HOME:-$HOME/.cache}/shell-kit
+stack=$root/stack
+for dir in "$root" "$stack"; do
+    [ ! -L "$dir" ] || { printf 'Refusing symlink scratch directory\n' >&2; exit 1; }
+    mkdir -p "$dir"
+    [ -d "$dir" ] && [ -O "$dir" ] || { printf 'Scratch directory is not owned by you\n' >&2; exit 1; }
+    chmod 700 "$dir"
+done
+# Readers also lock so a pop cannot race a peek; no background lock waiter.
+if ! mkdir "$stack/.lock" 2>/dev/null; then
+    printf 'Scratch stack is busy. Retry; after an interrupted process, inspect %s/.lock\n' "$stack" >&2
+    exit 1
+fi
+pending=''
+cleanup() { [ -z "$pending" ] || rm -f "$pending"; rmdir "$stack/.lock"; }
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' HUP TERM
+files=()
+for file in "$stack"/[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].txt; do
+    [ -e "$file" ] || [ -L "$file" ] || continue
+    [ -f "$file" ] && [ ! -L "$file" ] && [ -O "$file" ] || { printf 'Unsafe scratch item\n' >&2; exit 1; }
+    files[${#files[@]}]=$file
+done
+count=${#files[@]}
+latest=''; [ "$count" -eq 0 ] || latest=${files[$((count - 1))]}
+case $action in
+    push)
+        number=0
+        if [ -n "$latest" ]; then number=${latest##*/}; number=${number%.txt}; number=$((10#$number)); fi
+        [ "$number" -lt 999999999 ] || { printf 'Scratch stack full\n' >&2; exit 1; }
+        printf -v name '%09d.txt' "$((number + 1))"
+        pending=$(mktemp "$stack/.push.XXXXXX")
+        if [ "${1:--}" = - ]; then
+            [ ! -t 0 ] || printf 'Paste text, then Ctrl-D to save.\n' >&2
+            cat > "$pending"
+        else cat < "$1" > "$pending"; fi
+        mv "$pending" "$stack/$name"; pending=''
+        printf '%s\n' "$stack/$name" ;;
+    list)
+        for ((i=count-1; i>=0; i--)); do printf '%s\n' "${files[$i]}"; done ;;
+    *)
+        [ -n "$latest" ] || { printf 'Scratch stack is empty\n' >&2; exit 1; }
+        case $action in
+            path) printf '%s\n' "$latest" ;;
+            peek) cat "$latest" ;;
+            pop) cat "$latest" && rm "$latest" ;;
+            drop) rm "$latest" ;;
+        esac ;;
+esac

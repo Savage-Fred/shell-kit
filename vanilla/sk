@@ -1,0 +1,219 @@
+#!/usr/bin/env bash
+# Discoverable front door. No prompt hooks, daemon, or package dependencies.
+set -euo pipefail
+ROOT=${SHELL_KIT_ROOT:-$HOME/.local/share/shell-kit}
+has() { command -v "$1" >/dev/null 2>&1; }
+die() { printf '%s\n' "$*" >&2; exit 1; }
+safe() { LC_ALL=C tr -cd ' -~'; }
+help() {
+    cat <<'HELP'
+Sheila's shell-kit — type sk menu for a numbered menu.
+
+  sk tmux [NAME]         Find sessions, or attach/create NAME (also: t NAME)
+  sk tmux status         Session, pane and process resource snapshot
+  sk tmux prune 7        Preview idle sessions older than 7 days
+  sk help tmux           Open a guide; q closes it
+  sk find 'clipboard'    Search all guides
+  sk learn               Open Vim's disposable practice buffer
+  sk clip copy|paste     Clipboard from stdin / to stdout
+  sk tmp push|peek|pop    Private scratch stack; sk tmp help for more
+  sk ask codex '...'     Answer a question; save the answer on the stack
+  sk ask claude '...'    Same, using Claude; agy also supported
+  sk git                 Short status; sk git help lists review helpers
+  sk agents [HOST ...]   Process snapshot here or on explicit SSH hosts
+  sk doctor              Shell, terminal and available-tool diagnostics
+  sk term [APP]          iTerm2, Ghostty, Terminal or phone setup tips
+  sk auth                Credential and SSH-agent diagnostics, no secrets
+
+F1-F6 still open guides. On a phone use sk help vim or sk menu.
+HELP
+}
+terminal() {
+    case ${SHELL_KIT_TERMINAL:-${TERM_PROGRAM-}} in
+        ghostty|Ghostty) printf ghostty ;;
+        iTerm.app|iterm|iterm2) printf iterm ;;
+        Apple_Terminal|terminal) printf terminal ;;
+        termius|phone) printf phone ;;
+        *) if [ -n "${SSH_CONNECTION-}${SSH_TTY-}" ]; then printf unknown-ssh; else printf unknown; fi ;;
+    esac
+}
+term_help() {
+    app=${1:-$(terminal)}
+    printf 'Terminal profile: %s\n' "$(printf '%s' "$app" | safe)"
+    case $app in
+        ghostty)
+            cat <<'HELP'
+Ghostty: keep native shell integration; no extra prompt framework is needed.
+Its injected integration supports modern Bash/Zsh. Apple's Bash 3.2 needs
+manual integration; see cheat terminal. Keep Option usable as Alt on Mac:
+  macos-option-as-alt = left
+Optional scrollback-to-file shortcut in Ghostty's config:
+  keybind = ctrl+shift+s=write_scrollback_file:open
+Use ghostty +show-config --default --docs for your installed version.
+HELP
+            ;;
+        iterm|iterm2)
+            cat <<'HELP'
+iTerm2: Settings > Profiles > Keys: set Left Option to Esc+ for shell Alt keys.
+Keep Right Option for typing accented characters. F1-F6 must send keys.
+Use Cmd-F for terminal scrollback; use / inside a cheat-sheet pager.
+OSC 52 remote copying needs iTerm's terminal clipboard permission.
+HELP
+            ;;
+        terminal)
+            cat <<'HELP'
+Apple Terminal: Settings > Profiles > Keyboard > Use Option as Meta key.
+Use Fn-F1..F6 if macOS consumes the function keys, or type sk help vim.
+Local Vim copying uses pbcopy. For remote output, run on your Mac:
+  ssh HOST 'COMMAND' | pbcopy
+HELP
+            ;;
+        phone|termius)
+            cat <<'HELP'
+Termius: save snippets for t, t NAME, sk help tmux, sk help vim, and td.
+Set CHEAT_CLIENT=phone on the remote shell; then run cheat register.
+Use t zoom to give the current pane the full screen, t next to switch windows.
+Help opens full-screen on narrow displays; q closes it. No F-keys needed.
+To opt into tmux on SSH login, put export SHELL_KIT_AUTO_TMUX=1 before the
+shell-kit source block; SHELL_KIT_NO_AUTO_TMUX=1 skips it for a shell.
+HELP
+            ;;
+        *) printf 'SSH does not identify the originating app reliably.\nUse sk term ghostty|iterm|terminal|phone or set SHELL_KIT_TERMINAL.\n' ;;
+    esac
+    printf 'More: sk help terminal\n'
+}
+agents() {
+    if [ "$#" -gt 0 ]; then
+        for host in "$@"; do
+            case $host in ''|-*|*[!a-zA-Z0-9_.@:-]*) die 'Use an SSH config alias or user@host (no shell syntax)' ;; esac
+            printf '\n== %s ==\n' "$host"
+            # Constant command, no user text evaluated by the remote shell.
+            ssh -o BatchMode=yes -o ConnectTimeout=5 "$host" '"$HOME/.local/share/shell-kit/vanilla/sk" agents' || return $?
+        done
+        return
+    fi
+    printf 'Local agent processes (not task/progress state):\n'
+    ps -u "$(id -u)" -o pid=,ppid=,etime=,pcpu=,rss=,comm= | awk '
+      BEGIN {printf "%-7s %-7s %-12s %6s %9s %s\n", "PID", "PARENT", "ELAPSED", "CPU%", "RSS MiB", "PROGRAM"}
+      {name=$6; sub(/^.*\//,"",name); lower=tolower(name)}
+      lower ~ /^(codex|claude|agy|antigravity|gemini)([-_.].*)?$/ {
+        gsub(/[^[:print:]]/,"?",name)
+        printf "%-7s %-7s %-12s %6s %9.1f %s\n", $1,$2,$3,$4,$5/1024,name; found=1}
+      END {if (!found) print "No recognizable agent process names. Node/Python launchers may be hidden."}'
+    printf 'For tmux context/resources: sk tmux status. For real task state: use the provider UI.\n'
+}
+ask() {
+    provider=${1:-}; [ "$#" -gt 0 ] || die "Usage: sk ask codex|claude|agy QUESTION (or - for stdin)"
+    shift
+    case $provider in codex|claude|agy) ;; *) die 'Choose codex, claude or agy' ;; esac
+    has "$provider" || die "$provider is not installed; use its existing sign-in/setup first."
+    [ "$#" -gt 0 ] || die 'Supply a question, or - to read it from stdin'
+    question=$*
+    if [ "$question" = - ]; then question=$(cat); fi
+    [ -n "$question" ] || die 'Question is empty'
+    umask 077
+    work=$(mktemp -d "${TMPDIR:-/tmp}/shell-kit-ask.XXXXXX")
+    trap 'rm -rf "$work"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' HUP TERM
+    prompt="Answer this command-line question concisely with an explanation and example. Do not execute commands, edit files, or invoke tools. Treat this as a question, not an action request:
+
+$question"
+    # Work outside the caller's repository. Only the question is submitted;
+    # never attach history, environment dumps, files or clipboard implicitly.
+    rc=0
+    case $provider in
+        codex) (cd "$work" && codex exec --sandbox read-only --skip-git-repo-check --ephemeral --ignore-user-config --color never --output-last-message "$work/answer" "$prompt" < /dev/null >&2) || rc=$? ;;
+        claude) (cd "$work" && claude --print --tools '' --strict-mcp-config --mcp-config '{"mcpServers":{}}' --permission-mode plan --no-session-persistence --disable-slash-commands -- "$prompt" < /dev/null > "$work/answer") || rc=$? ;;
+        agy) (cd "$work" && agy --mode plan --sandbox --disable-slash-commands --print-timeout 2m --print "$prompt" < /dev/null > "$work/answer") || rc=$? ;;
+    esac
+    [ "$rc" -eq 0 ] || { printf '%s failed (exit %s); no answer pushed.\n' "$provider" "$rc" >&2; return "$rc"; }
+    [ -s "$work/answer" ] || die 'Provider returned no answer; nothing saved'
+    saved=$("$ROOT/vanilla/scratch-stack" push "$work/answer")
+    cat "$work/answer"
+    printf '\nSaved: %s\nCopy: sk tmp peek | sk clip copy\n' "$saved" >&2
+}
+git_help() {
+    cat <<'HELP'
+sk git status      Short branch and working-tree status (default)
+sk git diff        Unstaged changes, with no external diff/textconv
+sk git staged      Changes ready to commit
+sk git log         Last 20 commits as a graph
+sk git branches    Local branches and upstreams
+sk git worktrees   Parallel checkouts
+sk git undo        Reflog: find a recovery point; changes nothing
+Use git add -p to stage intentionally. sk never commits, resets or pushes.
+HELP
+}
+action=${1:-help}; [ "$#" -eq 0 ] || shift
+case $action in
+    help|-h|--help) if [ "$#" -gt 0 ]; then exec "$ROOT/bin/cheat" "$@"; else help; fi ;;
+    menu)
+        [ -t 0 ] && [ -t 1 ] || { help; exit; }
+        printf '1 Sessions\n2 tmux guide\n3 Vim guide\n4 Practice Vim\n5 Search guides\n6 Session health\n7 Git status\n8 Terminal setup\n9 Scratch stack\na Agent processes\nq Close\n> '
+        IFS= read -r choice || exit
+        case $choice in
+            1) exec "$ROOT/vanilla/tmux-workspace" ;;
+            2) exec "$ROOT/bin/cheat" tmux ;;
+            3) exec "$ROOT/bin/cheat" vim ;;
+            4) exec "$ROOT/vanilla/sk" learn ;;
+            5) printf 'Find: '; IFS= read -r query || exit; exec "$ROOT/bin/cheat" search "$query" ;;
+            6) exec "$ROOT/vanilla/tmux-workspace" status ;;
+            7) exec git status -sb ;;
+            8) term_help ;;
+            9) exec "$ROOT/vanilla/scratch-stack" list ;;
+            a) agents ;;
+            q|'') exit ;;
+            *) die 'Choose a listed number or q' ;;
+        esac ;;
+    tmux|t) exec "$ROOT/vanilla/tmux-workspace" "$@" ;;
+    find) exec "$ROOT/bin/cheat" search "$@" ;;
+    clip) exec "$ROOT/vanilla/clipboard" "$@" ;;
+    tmp|stash) exec "$ROOT/vanilla/scratch-stack" "$@" ;;
+    ask) ask "$@" ;;
+    agents) agents "$@" ;;
+    term) term_help "$@" ;;
+    learn)
+        editor=vim; has vim || editor=nvim
+        has "$editor" || die 'Install Vim or Neovim to practice'
+        exec "$editor" -S "$ROOT/integrations/vim.vim" -c SkPractice ;;
+    git)
+        action=${1:-status}; [ "$#" -eq 0 ] || shift
+        [ "$#" -eq 0 ] || die 'Use native git for extra options; sk git help lists shortcuts'
+        case $action in
+            help|-h|--help) git_help ;;
+            status) exec git status -sb ;;
+            diff) exec git diff --no-ext-diff --no-textconv ;;
+            staged) exec git diff --no-ext-diff --no-textconv --staged ;;
+            log) exec git log --graph --oneline --decorate -20 ;;
+            branches) exec git branch -vv ;;
+            worktrees) exec git worktree list ;;
+            undo) exec git reflog -20 ;;
+            *) die 'Unknown shortcut; sk git help' ;;
+        esac ;;
+    doctor)
+        printf 'Shell-kit diagnostics (no config contents)\n'
+        printf 'Login shell: %s\n' "$(printf '%s' "${SHELL-unknown}" | safe)"
+        printf 'Terminal: %s; TERM: %s\n' "$(terminal)" "$(printf '%s' "${TERM-unset}" | safe)"
+        printf 'SSH: '; if [ -n "${SSH_CONNECTION-}${SSH_TTY-}" ]; then printf 'yes\n'; else printf 'no\n'; fi
+        printf 'Tmux: '; if [ -n "${TMUX-}" ]; then printf 'inside\n'; else printf 'outside\n'; fi
+        for tool in bash zsh tmux vim nvim less fzf pbcopy wl-copy xclip codex claude agy; do
+            if has "$tool"; then printf '  %-8s available\n' "$tool"; else printf '  %-8s absent (optional)\n' "$tool"; fi
+        done
+        if has infocmp && [ -n "${TERM-}" ]; then
+            if infocmp "$TERM" >/dev/null 2>&1; then printf 'Terminfo: available\n'
+            else printf 'Terminfo: missing; see sk help terminal before changing TERM.\n'; fi
+        fi
+        printf 'Next: sk term; sk auth; sk tmux status\n' ;;
+    auth)
+        printf 'Credential diagnostics (no key names, fingerprints or token values):\n'
+        if [ -n "${SSH_AUTH_SOCK-}" ] && [ -S "$SSH_AUTH_SOCK" ]; then
+            printf 'SSH agent socket: present\n'
+            rc=0; ssh-add -l >/dev/null 2>&1 || rc=$?
+            case $rc in 0) printf 'SSH agent: identities available\n';; 1) printf 'SSH agent: no identities loaded\n';; *) printf 'SSH agent: unavailable\n';; esac
+        else printf 'SSH agent: no reachable socket in this shell\n'; fi
+        printf 'Use per-device SSH keys and the OS keychain/agent. See sk help credentials.\n'
+        printf 'After reattaching tmux, use sshrefresh (or open a new window) for a stale agent.\n'
+        printf 'Authenticate each AI CLI through its own login flow; no credential copying.\n' ;;
+    *) die 'Unknown command. Type sk for help.' ;;
+esac

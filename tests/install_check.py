@@ -64,6 +64,7 @@ with tempfile.TemporaryDirectory(prefix='shell-kit-install-') as folder:
     (home / '.bashrc').write_bytes(installed)
     runtime = home / '.local/share/shell-kit-runtime/bin'
     assert (runtime / 'cheat').exists() and not (runtime / 'tmenu').exists()
+    assert (runtime / 'sk').exists() and not (runtime / 'tmux-workspace').exists()
     # With no pager, a popup would close as soon as cat exits. Keep the sheet
     # in the calling shell's scrollback, even when invoked from inside tmux.
     fake_tmux = minimal / 'tmux'

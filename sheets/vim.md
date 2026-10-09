@@ -4,6 +4,59 @@
 F6 agents
 **Esc** returns to Normal mode. `Ctrl-x` means hold Ctrl and press x.
 
+## Start here · no modifier keys needed
+
+`:SkHelp` action menu · arrows or `j/k`, **Enter** runs, `q` closes\
+`:SkPractice` disposable lesson tab; change anything, `:q` closes\
+`:SkRef vim` toggle this sheet · `:SkRef tmux` tmux sheet
+
+**Think in sentences:** operator + motion = action.\
+`d` delete + `w` word = `dw` · `c` change + `iw` inside word = `ciw`\
+`y` copy + `ip` inside paragraph = `yip`\
+Add a count: `3dw` deletes three words. `.` repeats your last change.\
+After an edit, **Esc**, then `u` undoes it. Build muscle memory slowly.
+
+## Common jobs · ready to use
+
+`:SkReplace` asks for literal find and replacement text, whole file.\
+Punctuation is literal; `a/b`, `a.b`, `&` and backslashes are safe.\
+At each match: `y` yes · `n` no · `a` all remaining · `q` stop.\
+Empty find cancels; empty replacement deletes. **Ctrl-C** cancels input.\
+Select lines first, then `:SkReplace`, to limit its range.
+
+`ggVG` select the whole file · `:%SkCopy` copy the whole file\
+`:SkSelect paragraph` select lines down to, excluding, the next blank\
+`:SkSelect match` select from cursor to just before the next search hit\
+Search with `/text` first; the selection command never wraps upward.\
+`vip` selects the entire current paragraph, including lines above you.\
+After selecting: `y` copies inside Vim, `d` cuts, `c` changes, **Esc** cancels.
+
+`:SkCopy` copies the whole buffer to the terminal's system clipboard.\
+Select lines with `V`, then `:SkCopy`, to copy those lines.\
+`:3,8SkCopy` copies lines 3–8. This command always copies whole lines.\
+Works through the shell-kit clipboard helper in tmux and SSH when the\
+terminal permits clipboard writes. A request cannot confirm terminal approval.\
+For an exact character selection with native clipboard support, use `"+y`.
+
+`:SkShell` opens a shell; type `exit` to return to your unchanged editor.\
+`:!command` runs one command · `:read !command` inserts its output.\
+`:terminal` opens an embedded terminal if your Vim supports it.
+
+## Two, three, or four files side by side
+
+`:SkColumns 2` · `:SkColumns 3` · `:SkColumns 4`\
+Each opens a fresh tab with that many views of your current file.\
+Your existing layout and changed buffers stay in the previous tab.\
+In each column, `:edit path` opens a different file. Save a changed\
+buffer before replacing its last visible view. Never add `!` to bypass it.\
+`:wincmd w` cycles columns · `:wincmd h` / `:wincmd l` left / right\
+`:wincmd =` equalizes · `:tabclose` returns to your earlier layout.\
+Narrow phone? Use `:tab split`, then `gt` / `gT` to switch full-size views.\
+Columns require at least 20 screen columns per view.
+
+In tmux, Vim splits are inside **one pane**. For another shell beside Vim,\
+use the tmux menu or `Prefix %`; `Prefix c` opens a full-size tmux window.
+
 ## Reach first · Normal mode
 
 `h j k l` left / down / up / right\
@@ -73,6 +126,9 @@ Inspect short lines afterward; blocks skip lines that end early.
 `:registers` inspect what is stored\
 `"+y` copy to the OS clipboard, if Vim has clipboard support\
 `"+p` put from the OS clipboard
+
+SSH clipboard reads are separate from writes: most terminals permit only\
+copying out. Paste with your terminal's Paste action when `"+p` is unavailable.
 
 ## Find on a line · jump back
 
@@ -166,3 +222,8 @@ Default leader is backslash. `:source ~/.vimrc` reloads.\
 `:verbose map <F2>` inspects a conflicting shortcut.\
 `:help topic` opens local help; `Ctrl-]` follows a help tag.\
 [Customization](https://vimhelp.org/usr_40.txt.html)
+
+Shell-kit keeps existing function-key mappings and `Sk...` commands.\
+If one already belongs to your setup, use `:verbose map <F2>` or\
+`:verbose command SkHelp` to see its owner. The named commands remain useful\
+on Termius without a function-key row.

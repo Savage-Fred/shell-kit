@@ -37,19 +37,42 @@ fi
 if ! type pfind >/dev/null 2>&1; then
     function pfind { command shell-kit-search pfind "$@"; }
 fi
+if ! type sshrefresh >/dev/null 2>&1; then
+    function sshrefresh {
+        # tmux refreshes its session environment on attach, not existing shells.
+        # Read one value literally: never eval tmux's environment output.
+        local _sk_agent
+        if [ -z "${TMUX-}" ]; then
+            printf 'sshrefresh: run inside your reattached tmux session\n' >&2
+            return 1
+        fi
+        _sk_agent=$(command tmux show-environment SSH_AUTH_SOCK 2>/dev/null) || return 1
+        case $_sk_agent in
+            SSH_AUTH_SOCK=*) _sk_agent=${_sk_agent#SSH_AUTH_SOCK=} ;;
+            *) printf 'sshrefresh: this session has no SSH agent\n' >&2; return 1 ;;
+        esac
+        if [ ! -S "$_sk_agent" ]; then
+            printf 'sshrefresh: the session agent socket is unavailable\n' >&2
+            return 1
+        fi
+        export SSH_AUTH_SOCK=$_sk_agent
+        printf 'SSH agent socket refreshed from this tmux session.\n'
+    }
+fi
 ;; esac
 case "${SHELL_KIT_COMPONENTS- helpers references tmux }" in *' tmux '*)
+if ! type t >/dev/null 2>&1; then
+    function t { command tmux-workspace "$@"; }
+fi
 if ! type tn >/dev/null 2>&1; then
     function tn {
-        if [ -n "${TMUX-}" ]; then
-            command tmux new-session -d -s "${1:?usage: tn NAME}" && command tmux switch-client -t "$1"
-        else command tmux new-session -s "${1:?usage: tn NAME}"; fi
+        command tmux-workspace new "$@"
     }
 fi
 if ! type ta >/dev/null 2>&1; then
     function ta {
-        if [ -n "${TMUX-}" ]; then command tmux switch-client -t "${1:?usage: ta NAME}"
-        else command tmux attach-session -t "${1:?usage: ta NAME}"; fi
+        if [ "$#" -eq 0 ]; then command tmux-workspace
+        else command tmux-workspace attach "$@"; fi
     }
 fi
 if ! type td >/dev/null 2>&1; then
@@ -116,4 +139,15 @@ else
     unset _sk_map
 fi
 command cheat register
+;; esac
+case "${SHELL_KIT_COMPONENTS- helpers references tmux }" in *' tmux '*)
+if [ "${SHELL_KIT_AUTO_TMUX-0}" = 1 ] && [ "${SHELL_KIT_NO_AUTO_TMUX-0}" != 1 ] &&
+   [ -z "${_SK_AUTO_TMUX_DONE-}${TMUX-}" ] && [ -n "${SSH_CONNECTION-}${SSH_TTY-}" ] &&
+   [ -t 0 ] && [ -t 1 ] && [ "${TERM-dumb}" != dumb ]; then
+    # Register the client first. One attempt per shell, never exec: detach
+    # returns to the SSH prompt and a second source does not attach again.
+    _SK_AUTO_TMUX_DONE=1
+    command tmux-workspace open "${SHELL_KIT_TMUX_SESSION:-main}" ||
+        printf 'Automatic tmux attach failed; use t when ready.\n' >&2
+fi
 ;; esac

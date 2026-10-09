@@ -11,6 +11,22 @@ manager. Enhanced rendering and automatic sidebars are optional.
 
 ## Start here
 
+Type `sk menu` for a numbered menu, or just `sk` for the command list. It works
+with plain typing in Bash/Zsh, including an iPhone keyboard. Start with:
+
+```sh
+t project                  # attach or create; switches inside tmux
+t                          # find sessions with tmux's native chooser
+sk help vim                # open help; q closes it
+sk learn                   # disposable Vim practice buffer
+sk find clipboard          # search guides, including personal edits
+t status                   # see what your tmux sessions are using
+```
+
+`t` keeps the native tmux session/window/pane model visible. Existing `t`, `tn`,
+`ta` and `td` definitions take precedence; `sk tmux` is the unambiguous entry.
+No prompt-time process scanning or background monitor is installed.
+
 | Shortcut | Reference |
 |---|---|
 | **F1** | tmux |
@@ -72,6 +88,114 @@ Tmux layouts are shared, not private per attached client. The most recently
 attached client's profile controls automatic help. A phone attaching removes
 **automatic** sheets; it preserves manually opened ones. Simultaneous phone and
 desktop users should use separate sessions if they need different layouts.
+
+## Everyday workflows
+
+### Make Vim feel familiar
+
+`:SkHelp` opens an action menu with the corresponding native Vim commands.
+`:SkPractice` creates disposable exercises; your files stay in their own tabs.
+Use `:SkReplace` for literal find/replace with confirmation, `:SkSelect paragraph`
+to select down to the next blank line, and `:SkSelect match` to select up to the
+next search match. `:[range]SkCopy` copies lines, including through tmux/SSH;
+`:SkShell` opens a shell. `:SkColumns 2`, `3` or `4` arranges a new editing tab.
+The guide explains native equivalents so these commands lead into Vim fluency.
+Existing user mappings and command definitions win.
+
+### Phone and SSH sessions
+
+On Termius use `t NAME`, `t next`, `t zoom`, `t split down` and `td`. These
+need no modifier chords. `sk help tmux` and `sk help vim` provide the same
+guides as F1/F2. In vanilla mode narrow help uses a temporary tmux window;
+`q` restores your work. In enhanced mode the phone profile disables
+automatic sidebars. Set `CHEAT_CLIENT=phone`, then `cheat register`.
+
+Optional SSH auto-attach: put these **before** the shell-kit source block in
+your Bash/Zsh startup file:
+
+```sh
+export SHELL_KIT_AUTO_TMUX=1
+export SHELL_KIT_TMUX_SESSION=main
+```
+
+This runs once per interactive SSH shell with a terminal, never inside tmux,
+and detaching returns to the shell. `SHELL_KIT_NO_AUTO_TMUX=1` skips it. It does
+not run for SCP, SFTP or noninteractive SSH commands. New installs leave it off.
+
+### Keep track of resources
+
+`t status` reports panes, descendant processes, CPU and memory per session.
+`t prune 7` previews sessions inactive for at least seven days; only
+`t prune 7 --apply` removes eligible sessions after rechecking. Attached clients,
+running/background/stopped jobs, editors, linked windows, and uncertain process
+data are protected. CPU is a lifetime average; RSS can double-count shared
+memory. This is a snapshot, not a live profiler. No cleanup is scheduled.
+An idle shell's unsaved variables/history can still disappear when its session
+is removed; inspect the preview before applying. Portable process information
+cannot prove that a shell is at its prompt rather than running a builtin.
+
+`sk agents` shows recognizable local agent process names and resource usage.
+`sk agents HOST ...` checks only the SSH hosts you name, using existing SSH
+configuration and noninteractive authentication. It never collects command-line
+arguments, prompts or pane contents. Process presence cannot establish task
+progress, and generic Node/Python process names may hide a CLI; use the provider's
+UI for task status and `t status` for session resource context.
+
+### Save, copy, ask
+
+```sh
+some-command | sk tmp push    # save exact output bytes; prints a private path
+sk tmp peek                  # read newest without removing it
+sk tmp pop                   # print newest, then remove on successful output
+sk tmp path                  # use the saved file in another command
+sk tmp peek | sk clip copy   # clipboard copy
+sk clip paste | sk tmp push  # local clipboard to the stack
+sk ask codex 'How does ciw work in Vim?'
+sk ask claude 'Explain tmux windows versus panes'
+sk ask agy 'Explain git restore --staged'
+```
+
+Scratch files live under `${XDG_CACHE_HOME:-~/.cache}/shell-kit/stack`, with
+private directory/file permissions. They persist across shells until popped,
+dropped, or removed by cache cleanup; this is not encrypted storage. A short
+lock prevents concurrent pushes/pops from corrupting order. `sk tmp help`
+explains the commands. Avoid `pop | ...` when a downstream command could fail:
+use `peek`, then `drop` after success.
+
+Clipboard copy uses `pbcopy`, Wayland or X11 locally, then tmux or OSC 52 over
+SSH. Remote copying requests the terminal's permission; success creating a
+tmux buffer does not prove the OS clipboard changed. `sk clip buffer` reads
+that buffer. Remote clipboard reading is unavailable. For Apple Terminal over
+SSH use `ssh HOST 'COMMAND' | pbcopy` from your Mac.
+
+AI questions use your installed CLI and its own sign-in, default model and
+usage allowance. They run in an empty temporary working directory, without
+implicitly attaching your repository, history or clipboard. Codex uses read-only
+mode and ignores user config; Claude disables tools/MCP; Antigravity uses its
+plan/sandbox flags. Provider policies still apply. Successful answers go to
+stdout and the scratch stack; failures leave the stack unchanged. Outputs are
+never executed. Wrappers are tested with fake providers without spending API
+credits. Use the provider directly when you need project context.
+[Codex noninteractive mode](https://learn.chatgpt.com/docs/non-interactive-mode)
+documents its output and sandbox options; other wrappers follow CLI `--help`.
+
+`sk git` shows status. `sk git diff`, `staged`, `log`, `branches`, `worktrees`,
+and `undo` are small review/recovery views; none commits, resets or pushes.
+
+### Terminal and credential setup
+
+`sk doctor` reports the detected shell/terminal and available tools without
+printing config contents. `sk term` gives app-specific guidance; use
+`sk term ghostty`, `iterm`, `terminal` or `phone` when SSH obscures the app.
+`SHELL_KIT_TERMINAL` overrides detection. `cheat terminal` covers Option/Alt,
+function keys, Ghostty shell integration and terminfo. Settings are explicit
+recipes, preserving the terminal's existing configuration.
+
+`sk auth` checks whether the current SSH agent socket works without printing
+keys, fingerprints or tokens. `cheat credentials` explains OS keychains,
+per-device keys, tmux reconnects and host-specific agent forwarding.
+After reconnecting SSH, `sshrefresh` updates the current shell from tmux's
+session agent socket if it still exists, without evaluating environment output.
 
 ## Install / update
 
@@ -248,11 +372,23 @@ the original machine; their defaults don't belong in a portable toolkit.
 ## Edit and extend
 
 ```sh
-cheat edit tmux          # edit the source with $EDITOR
-cheat list              # list all sheets
+cheat edit tmux          # edit a private copy with $VISUAL/$EDITOR
+cheat list              # list sheets, pinned first
+cheat menu              # choose by number/name, or /search
+cheat search clipboard  # literal search across all effective sheets
+cheat pin vim           # move Vim to the front; unpin vim reverses it
+cheat path vim          # print the effective guide path
 ```
 
-Add `sheets/NAME.md` to get `cheat NAME`; no registry or build step is needed.
+Private guides live in `${XDG_CONFIG_HOME:-~/.config}/shell-kit/sheets` and
+override bundled guides of the same name. `cheat edit NAME` creates a guide or
+copies the bundled version on its first edit. Updates preserve these notes;
+private copies do not automatically inherit upstream guide edits. Move your
+private file aside to return to the bundled guide. Pins live alongside them.
+Search and ordering are rebuilt on demand, with no index or background watcher.
+
+For a reusable contribution, add `sheets/NAME.md` to get `cheat NAME`; no registry
+or build step is needed.
 Keep lines at most 80 characters, put daily shortcuts first, group arrow
 navigation on one line, and link to official documentation for deeper topics.
 F1–F6 are the initial bindings; new sheets don't consume keys automatically.
@@ -281,6 +417,7 @@ command is correct on a machine without tmux, fzf or the Rich environment.
 
 | Tier | Additionally needs | Suites |
 |---|---|---|
+| Helpers and teaching | Bash, awk, ps, Git; editor/tmux as applicable | `helpers_check`, `reference_library_check`, `tmux_workspace_check`, `vim_actions_check` |
 | Installer and scanner | Bash, standard Unix tools | `install_check`, `install_keys`, `configs_check`, `legacy` |
 | Vanilla integration | tmux >= 3.2, less, an editor | `pty_check:vanilla`, `shell_keys:vanilla` |
 | Enhanced | fzf, the private Rich environment | `render_check`, `check`, `pty_check:enhanced`, `shell_keys:enhanced` |

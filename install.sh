@@ -232,6 +232,8 @@ fi
 add_link "$RUNTIME/cheat" "$source"
 source=''; chosen 0 && source="$ROOT/vanilla/shell-kit-search"; add_link "$RUNTIME/shell-kit-search" "$source"
 source=''; chosen 0 && source="$ROOT/vanilla/configs"; add_link "$RUNTIME/configs" "$source"
+source=''; chosen 0 && source="$ROOT/vanilla/sk"; add_link "$RUNTIME/sk" "$source"
+source=''; chosen 2 && source="$ROOT/vanilla/tmux-workspace"; add_link "$RUNTIME/tmux-workspace" "$source"
 source=''; chosen 2 && source="$source_root/tmenu"; add_link "$RUNTIME/tmenu" "$source"
 for base in .agents/skills .codex/skills .claude/skills .gemini/skills .gemini/antigravity/skills; do
     source=''; chosen 4 && source="$ROOT/skills/tmux-reference"
