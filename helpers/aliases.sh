@@ -27,4 +27,9 @@ else
     _sk_alias 'l' 'ls -l'
     _sk_alias 'la' 'ls -a'
 fi
+_sk_alias 'brc' 'source ~/.bashrc'
+if ! type antigravity >/dev/null 2>&1 && command -v agy >/dev/null 2>&1; then
+    _sk_alias 'antigravity' 'agy'
+fi
+_sk_alias 'update-ai' 'claude update && codex update && antigravity update'
 unset -f _sk_alias

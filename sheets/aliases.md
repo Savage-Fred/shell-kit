@@ -30,6 +30,10 @@ In Zsh, use `functions NAME`.
 ## Helpers in this collection
 
 ```sh
+brc              # reload ~/.bashrc
+update-ai        # update Claude, Codex, then Antigravity
+doctor chat agy   # check Codex and Antigravity
+pull-all --dry-run  # fetch and preview fast-forwards
 cheat tmux       # tmux reference
 cheat vim        # Vim reference
 cheat grep       # search reference

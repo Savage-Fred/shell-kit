@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Keep each provider attached to the terminal for interactive diagnostics.
+usage() {
+    echo 'Usage: doctor [claude | codex | agy] ...'
+    echo 'Check all three tools, or just the ones you name. chat and chatgpt mean codex.'
+    echo 'antigravity and gemini mean agy. Older tools get a basic startup check.'
+}
+selected=' '
+for name in "$@"; do
+    case "$name" in
+        -h|--help) usage; exit 0 ;;
+        claude) tool=claude ;;
+        codex|chat|chatgpt) tool=codex ;;
+        agy|antigravity|gemini) tool=agy ;;
+        *) usage >&2; exit 2 ;;
+    esac
+    case "$selected" in *" $tool "*) ;; *) selected="$selected$tool " ;; esac
+done
+[ "$selected" != ' ' ] || selected='claude agy codex'
+rc=0
+for tool in $selected; do
+    binary=$tool
+    if [ "$tool" = agy ] && ! command -v agy >/dev/null; then binary=antigravity; fi
+    printf '\n[%s]\n' "$tool"
+    if ! command -v "$binary" >/dev/null; then
+        echo 'Missing executable'; rc=1; continue
+    fi
+    if ! help_text=$("$binary" --help 2>&1); then
+        echo 'Could not start the CLI'; rc=1; continue
+    fi
+    if printf '%s\n' "$help_text" | grep -Eq '^[[:space:]]+doctor([[:space:]]|$)'; then
+        "$binary" doctor || rc=1
+    else
+        echo 'Basic check (this version has no doctor command):'
+        "$binary" --version || rc=1
+    fi
+done
+exit "$rc"

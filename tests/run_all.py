@@ -83,6 +83,7 @@ def needs_installer():
 
 
 SUITES = [
+    ('maintenance_check', [sys.executable, '-B', 'tests/maintenance_check.py'], lambda: absent('git')),
     ('install_check', [sys.executable, '-B', 'tests/install_check.py'], needs_installer),
     ('install_keys', [sys.executable, '-B', 'tests/install_keys.py'], needs_installer),
     ('configs_check', [sys.executable, '-B', 'tests/configs_check.py'],

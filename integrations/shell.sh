@@ -22,6 +22,17 @@ if [ -n "$_sk_helpers" ]; then
     [ -r "$_sk_helpers/pgp.sh" ] && ! type 'pgp' >/dev/null 2>&1 && . "$_sk_helpers/pgp.sh"
 fi
 
+case ":${MANPATH-}:" in
+    *":$SHELL_KIT_ROOT/man:"*) ;;
+    *) export MANPATH="$SHELL_KIT_ROOT/man:${MANPATH-}" ;;
+esac
+if ! type 'pull-all' >/dev/null 2>&1; then
+    function pull-all { "$SHELL_KIT_ROOT/vanilla/pull-all" "$@"; }
+fi
+if ! type 'doctor' >/dev/null 2>&1; then
+    function doctor { "$SHELL_KIT_ROOT/vanilla/doctor" "$@"; }
+fi
+
 if ! type aliases >/dev/null 2>&1; then
     function aliases {
         { alias; typeset -f; } | command shell-kit-search aliases "${1-}"

@@ -1,0 +1,14 @@
+.TH PULL-ALL 1
+.SH NAME
+pull-all \- fast-forward your local GitHub checkouts
+.SH SYNOPSIS
+.B pull-all
+[--owner NAME] [--root DIR ...] [--dry-run] [--help]
+.SH DESCRIPTION
+Searches the home directory recursively, staying on its filesystem and skipping package caches, tool state and the macOS Library. Each --root adds a search directory and replaces the default search. Checkouts are selected by their GitHub tracking remote or origin. The owner defaults to PULL_ALL_OWNER or the account returned by gh api user.
+.PP
+Fetches the current tracking branch. Reports updated and current branches, dirty trees, detached heads, missing tracking branches, unpublished commits and errors. Other owners are ignored. Missing local clones are never created.
+.PP
+With --dry-run the remote-tracking refs may change, but the working branch stays put. Skips are informational. Fetch or merge errors return a nonzero status after the remaining checkouts are processed.
+.SH EXAMPLES
+pull-all --root ~/projects --dry-run

@@ -1,0 +1,10 @@
+.TH DOCTOR 1
+.SH NAME
+doctor \- check the installed AI command-line tools
+.SH SYNOPSIS
+.B doctor
+[claude | codex | agy] ... [--help]
+.SH DESCRIPTION
+Runs the tools in the order supplied, once each. With no names, checks all three. chatgpt and chat select Codex. antigravity and gemini select Antigravity. Uses the native doctor when advertised in CLI help. Otherwise it checks that help and version work and labels the result as a basic check. A missing or failing tool gives a nonzero final status. Each remaining tool still runs.
+.SH EXAMPLES
+doctor chat claude

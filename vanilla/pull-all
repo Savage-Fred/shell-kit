@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# Fast-forward locally checked-out branches. Never publish, stash or rebase.
+usage() {
+    cat <<'EOF'
+Usage: pull-all [--owner NAME] [--root DIR ...] [--dry-run]
+Update clean local checkouts belonging to your GitHub account.
+Search local checkouts under your home. --root replaces that search.
+--dry-run fetches current branch tips and shows what would change.
+Set PULL_ALL_OWNER to work without a GitHub CLI login.
+EOF
+}
+owner=${PULL_ALL_OWNER:-}
+dry=0
+roots=()
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        -h|--help) usage; exit 0 ;;
+        --dry-run) dry=1 ;;
+        --root|--owner)
+            [ "$#" -ge 2 ] && [ -n "$2" ] || { usage >&2; exit 2; }
+            if [ "$1" = --root ]; then roots+=("$2"); else owner=$2; fi
+            shift ;;
+        *) usage >&2; exit 2 ;;
+    esac
+    shift
+done
+if [ -z "$owner" ]; then
+    owner=$(gh api user --jq .login 2>/dev/null) && [ -n "$owner" ] ||
+        { echo 'Set PULL_ALL_OWNER or pass --owner NAME.' >&2; exit 2; }
+fi
+case "$owner" in *[!a-zA-Z0-9-]*) echo 'Invalid GitHub owner' >&2; exit 2 ;; esac
+work=$(mktemp -d) || exit 1
+trap 'rm -rf "$work"' EXIT
+: > "$work/repos"
+if [ "${#roots[@]}" -eq 0 ]; then
+    roots+=("$HOME")
+fi
+rc=0
+for root in "${roots[@]}"; do
+    root=$(cd -- "$root" && pwd -P) || { rc=1; continue; }
+    # One filesystem per root. Skip installed packages, OS libraries, tool state,
+    # and Git internals; linked worktrees have a .git file instead of a directory.
+    find "$root" -xdev \
+        \( -name .git -print0 -prune \) -o \
+        \( -type d \( -name node_modules -o -name .venv -o -name .cache -o -name .npm \
+        -o -name .cargo -o -name .rustup -o -name .nvm -o -name .codex -o -name .claude \
+        -o -name .gemini -o -name .gnupg -o -name .ssh -o -name .Trash -o -name __pycache__ \
+        -o -path "$HOME/Library" -o -path "$HOME/.local/share/Trash" \) -prune \) >> "$work/repos" || rc=1
+done
+owned() {
+    local url
+    url=$(git config --get "remote.$1.url" | tr '[:upper:]' '[:lower:]')
+    case "$url" in
+        https://github.com/"$account"/*|git@github.com:"$account"/*|ssh://git@github.com/"$account"/*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+report() { echo "$1" >> "$work/results"; printf '%-13s %-40s %s\n' "$1" "$PWD" "$2"; }
+inspect() (
+    cd -P -- "$1" || exit 1
+    branch=$(git symbolic-ref --quiet --short HEAD)
+    remote=$(git config --get "branch.$branch.remote")
+    if ! owned "${remote:-origin}"; then
+        owned origin || exit 0
+        report SKIPPED 'upstream belongs to another remote'; exit 0
+    fi
+    if [ -z "$branch" ]; then report SKIPPED 'detached HEAD'; exit 0; fi
+    ref=$(git config --get "branch.$branch.merge")
+    if [ -z "$remote" ] || [ -z "$ref" ]; then report SKIPPED 'no tracking branch'; exit 0; fi
+    if [ -n "$(git rev-parse --show-superproject-working-tree)" ]; then report SKIPPED 'submodule managed by parent'; exit 0; fi
+    for marker in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_START rebase-merge rebase-apply sequencer; do
+        if [ -e "$(git rev-parse --git-path "$marker")" ]; then report SKIPPED 'Git operation in progress'; exit 0; fi
+    done
+    dirty=$(git status --porcelain --untracked-files=normal --ignore-submodules=none) || exit 1
+    if [ -n "$dirty" ]; then report SKIPPED 'uncommitted changes'; exit 0; fi
+    if ! GIT_TERMINAL_PROMPT=0 git fetch --quiet --no-tags --no-recurse-submodules "$remote" "$ref" < /dev/null; then
+        report ERROR 'fetch failed'; exit 1
+    fi
+    tip=$(git rev-parse --verify 'FETCH_HEAD^{commit}') || { report ERROR 'missing fetched commit'; exit 1; }
+    counts=$(git rev-list --left-right --count "HEAD...$tip") || exit 1
+    read -r ahead behind <<< "$counts"
+    if [ "$ahead" -gt 0 ]; then report SKIPPED "$ahead unpublished, $behind behind"
+    elif [ "$behind" -eq 0 ]; then report CURRENT "$branch"
+    elif [ "$dry" -eq 1 ]; then report WOULD-UPDATE "$branch (+$behind)"
+    elif git -c merge.autoStash=false merge --ff-only --quiet "$tip"; then report UPDATED "$branch (+$behind)"
+    else report ERROR 'fast-forward failed'; exit 1
+    fi
+)
+account=$(printf '%s' "$owner" | tr '[:upper:]' '[:lower:]')
+: > "$work/results"
+seen=()
+while IFS= read -r -d '' repo; do
+    repo=$(cd -- "${repo%/.git}" && pwd -P) || { rc=1; continue; }
+    for prior in "${seen[@]}"; do [ "$prior" != "$repo" ] || continue 2; done
+    seen+=("$repo")
+    inspect "$repo" || rc=1
+done < "$work/repos"
+awk 'END {printf "\n%d owned checkout(s): %d updated, %d current, %d pending, %d skipped, %d failed.\n",
+    NR, n["UPDATED"], n["CURRENT"], n["WOULD-UPDATE"], n["SKIPPED"], n["ERROR"]} {n[$1]++}' "$work/results"
+exit "$rc"
