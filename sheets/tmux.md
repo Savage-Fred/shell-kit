@@ -105,7 +105,10 @@ Edit your guide with `cheat edit tmux` and reopen it to see the changes.
 ```sh
 tl                 # list sessions: windows, idle time, command, path
 tl studio          # search name, running command, or working directory
+tmenu              # session manager: attach, create, rename, kill
+ta studio          # attach / switch by name, command or directory pattern
+ta                 # reattach the most recent session
 tk old-branch      # kill that session; tk old-branch:3 kills one window
-tfreeze big-build  # SIGSTOP everything running in its panes (releases CPU, not RAM)
+tfreeze big-build  # SIGSTOP the work in its panes (frees CPU, not RAM)
 tthaw big-build    # SIGCONT the same processes
 ```

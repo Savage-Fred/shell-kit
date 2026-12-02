@@ -215,7 +215,7 @@ unchecks those dependent integrations. The preview shows the complete selection.
 
 | Component | Vanilla dependencies | Enhanced additions |
 |---|---|---|
-| Shell helpers / configs | Bash, awk, grep, find, sort, tr | None; uses rg when available |
+| Shell helpers / configs | Bash, awk, grep, find, sort, tr | None; uses rg when available; `pgp` needs gpg |
 | References / shell F1–F6 | Bash, cat; less optional | Python 3, less, private Rich environment |
 | Tmux keys / session picker | References, tmux >=3.2 | fzf |
 | Vim / Neovim references | References, Vim with scripting or Neovim | None |
@@ -258,7 +258,11 @@ The manager respects `$ZDOTDIR`, `$XDG_CONFIG_HOME` for Neovim/tmux, an existing
 `~/.vim/vimrc`, and Bash's active login profile. It records managed paths so a
 later uninstall can remove its blocks even after config locations change.
 Unrelated conflicting files/links are preserved and reported. Protected optional
-skill discovery directories are skipped. Existing aliases and functions win.
+skill discovery directories are skipped. Existing aliases and functions win:
+helpers only fill names that are still free, and that includes the `ls`/`ll`
+aliases a distribution's default rc file already defines. An installed starship
+is started; without it the fallback prompt only replaces an unset or built-in
+default prompt, never one your rc file set.
 
 Open a **new shell/editor** after saving. In a running tmux server, source the
 active tmux configuration to load added bindings. Removing a component does not
@@ -322,11 +326,55 @@ configs deps -f ~/.bashrc
 configs deps            # source tree for the current shell
 configs open ~/.bashrc  # open with your editor
 
-tmenu                   # roomy session picker with window preview
+tl                      # sessions with windows, idle time, command, path
+tl studio               # search name, running command or working directory
+tmenu                   # session manager with window preview
 tn project              # new session; switches safely inside tmux
-ta project              # attach, or switch if already inside
+ta project              # attach or switch; name or unambiguous pattern
+ta                      # reattach the most recent session
+ta project:2            # exact session, that window
 td                      # detach without stopping work
+tk project              # kill a session; tk project:2 kills one window
+tfreeze project         # suspend the work running in its panes
+tthaw project           # resume it
 ```
+
+In enhanced mode `tmenu` is an fzf list: Enter attaches or switches, Ctrl-N
+creates a session, Ctrl-R renames the highlighted one and Ctrl-X kills it after a
+y/N confirmation; a blank answer cancels. fzf older than 0.19 gets the list
+without those keys. Vanilla mode opens tmux's own chooser, where `x` kills.
+
+`tn` starts the tmux server inside its own systemd scope
+(`shell-kit-tmux.scope`), so closing the terminal — or systemd-oomd reclaiming
+it under memory pressure — no longer takes every session with it. Only the
+server is wrapped, since it forks every window and pane, and they inherit the
+cgroup. `SHELL_KIT_TMUX_SCOPE=off` opts out; without systemd this is a plain
+`tmux` call.
+
+`tfreeze` releases CPU but not memory: suspended processes keep their pages, so
+kill a session to reclaim RAM. It signals the pane's descendants rather than
+its process group, because job control gives each job a group of its own.
+
+`tl` and `ta` share one implementation, `tsessions`, so the same search is
+available when reconnecting from another machine:
+
+```sh
+# Interactive login, then search and attach as usual:
+ta studio
+
+# One-shot from another machine. Startup files skip non-interactive shells,
+# so the runtime directory is not on PATH; name the command in full:
+ssh HOST -t '$HOME/.local/share/shell-kit-runtime/bin/tsessions attach studio'
+ssh HOST '$HOME/.local/share/shell-kit-runtime/bin/tsessions list'
+```
+
+`-t` is required to attach: tmux needs a terminal. Single quotes keep `$HOME`
+for the remote shell to expand.
+
+A pattern picks an exact session name first, then a name prefix, then any
+session whose name, running command or pane directory contains it. The last is
+what identifies a session when tmux has auto-named them `0`, `1`, `2`. An ambiguous pattern lists the
+candidates and changes nothing rather than attaching to a guess.
 
 `aliases` inspects the current shell, including sourced definitions, rather
 than guessing which dotfiles are active. It does not evaluate file contents.
@@ -335,6 +383,39 @@ aliases. The search helpers treat their terms literally; raw `rg` remains
 available for regular expressions. `sfind` uses ripgrep and its normal ignore
 rules when available; its standard grep fallback searches hidden and ignored
 files too, so start from a specific directory; `dfind` traverses directories except `.git` and does not follow symlinks.
+
+### PGP identities
+
+`pgp` wraps gpg for people who keep more than one identity — for example a
+real-name key and a pseudonymous one — and loads only when gpg is installed.
+
+```sh
+# In your rc file, once: name your keys by fingerprint, pick a default.
+PGP_IDENTITIES='me=<FPR> anon=<FPR>'
+PGP_IDENTITY=me
+
+pgp ids                 # secret keys with name, expiry, ownertrust; * = active
+pgp use anon            # switch this shell; pgp use - falls back to gpg default-key
+pgp new 'Name <email>'  # ed25519 sign + cv25519 encrypt, 3-year expiry
+pgp sign [-d] [FILE]    # clearsign, or detached .asc
+pgp encrypt -r bob FILE # to bob and to yourself; -k pastes an unknown key
+pgp verify [FILE | SIG DATA]
+pgp doctor              # agent, GPG_TTY, ownertrust, expiry, pass recipients
+```
+
+Signing and encryption always pass the active identity to gpg explicitly, so
+`default-key` in gpg.conf never signs on behalf of another identity, and
+"yourself" as a recipient means the identity in use. Recipient key IDs are
+visible in every message, so a pseudonymous message never lists your real key.
+`--hide` (gpg `--throw-keyids`) removes them altogether. An uncertified
+recipient is refused until you check its fingerprint and run
+`gpg --lsign-key`, or pass `--trust-anyway`. When the signer's key is missing,
+`verify` asks before it contacts keys.openpgp.org.
+
+`pgp doctor` explains the failure most likely to bite `pass`: your own key's
+ownertrust has dropped below *ultimate*, so `gpg --batch --encrypt` reports
+"Unusable public key". `pgp trust ID` restores it, and only for keys whose
+secret part you hold.
 
 `configs` is part of Helpers in both modes. Reload your shell after installation
 so its wrapper can identify the calling Bash/Zsh, login status and `ZDOTDIR`.

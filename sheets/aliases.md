@@ -48,14 +48,15 @@ cheat aliases    # this reference
 sfind 'text' .   # full paths and one line of surrounding context
 dfind 'part' .   # directories by partial name
 pfind 'text' log # match through the next blank line
-tmenu            # readable tmux session chooser
+tmenu            # tmux session manager: attach, create, rename, kill
 tl               # list/search tmux sessions by name, command, path
 tk work          # kill a session, or tk work:2 for one window
 tfreeze work     # suspend the work running in a session
 tthaw work       # resume it
 t work           # attach/create; switches instead of nesting tmux
 tn work          # create named tmux session
-ta work          # attach/switch to named session
+ta work          # attach/switch by name or pattern (no argument: most recent)
+ta work:2        # exact session, that window
 td               # detach current tmux client
 ```
 
@@ -63,6 +64,21 @@ td               # detach current tmux client
 of `cheat list` and `cheat menu`; `cheat unpin NAME` returns it to normal order.
 Existing aliases/functions win; use `sk tmux` if your `t` means something else.
 The scratch stack is private, persistent cache storage, not a secret vault.
+
+## PGP with named identities
+
+```sh
+pgp ids               # your keys: name, fingerprint, expiry, trust (* = active)
+pgp use anon          # sign/encrypt as anon in this shell; pgp use - clears
+pgp sign msg.txt      # clearsign as the active identity (-u ID overrides)
+pgp encrypt -r bob f  # to bob + yourself; no -r: just yourself; -k: paste key
+pgp decrypt f.asc     # or paste; pgp verify [FILE | SIG DATA]
+pgp doctor            # agent, ownertrust, expiry, pass recipients
+```
+
+Name keys once: `PGP_IDENTITIES='me=FPR anon=FPR'`, `PGP_IDENTITY=me`.
+"Unusable public key" on your own key (and failing `pass insert`) means its
+ownertrust slipped below ultimate: `pgp trust ID`.
 
 ## Alias or function?
 

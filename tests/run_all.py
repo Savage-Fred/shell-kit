@@ -99,9 +99,12 @@ SUITES = [
     ('portability_check', [sys.executable, '-B', 'tests/portability_check.py'], needs_installer),
     ('legacy', [sys.executable, '-m', 'unittest', 'discover', '-s',
                 'legacy/homelab-shell/scripts', '-p', 'test_*.py'], lambda: ''),
+    ('pgp_check', [sys.executable, '-B', 'tests/pgp_check.py'], lambda: absent('gpg')),
     ('tsessions_check', [sys.executable, '-B', 'tests/tsessions_check.py'],
      absent_tmux),
     ('render_check', [sys.executable, '-B', 'tests/render_check.py'], absent_rich),
+    ('tmenu_check', [sys.executable, '-B', 'tests/tmenu_check.py'],
+     lambda: absent_tmux() or absent('fzf')),
     ('check', [sys.executable, '-B', 'tests/check.py'], needs_enhanced),
     ('pty_check:vanilla', [sys.executable, '-B', 'tests/pty_check.py', 'vanilla'],
      needs_vanilla_integration),
@@ -130,8 +133,9 @@ def main(patterns):
         print('RUN  %s' % name, flush=True)
         started = time.time()
         try:
+            # No suite may read from the stdin this runner was started with.
             done = sp.run(command, cwd=ROOT, text=True, capture_output=True,
-                          timeout=TIMEOUT)
+                          stdin=sp.DEVNULL, timeout=TIMEOUT)
         except sp.TimeoutExpired:
             elapsed = time.time() - started
             results.append((name, 'FAIL', elapsed, 'timed out after %ds' % TIMEOUT))
