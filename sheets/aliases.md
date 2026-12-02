@@ -30,6 +30,17 @@ In Zsh, use `functions NAME`.
 ## Helpers in this collection
 
 ```sh
+sk menu          # numbered menu; no function keys needed
+sk find copy     # search every guide, including your private notes
+sk learn         # disposable Vim exercises
+sk doctor        # terminal/shell/tool diagnostics
+sk auth          # SSH agent availability, no credential contents
+sshrefresh       # refresh this shell's SSH agent after tmux reconnect
+sk tmp push      # save stdin on the private scratch stack
+sk tmp peek      # print newest scratch item
+sk tmp pop       # print then remove newest item
+sk clip copy     # copy stdin locally or request remote terminal copy
+sk git           # short Git status; sk git help lists review helpers
 cheat tmux       # tmux reference
 cheat vim        # Vim reference
 cheat grep       # search reference
@@ -39,14 +50,19 @@ dfind 'part' .   # directories by partial name
 pfind 'text' log # match through the next blank line
 tmenu            # readable tmux session chooser
 tl               # list/search tmux sessions by name, command, path
-tn work          # create named tmux session
-ta work          # attach/switch by name or pattern (no argument: most recent)
-ta work:2        # exact session, that window
-td               # detach current tmux client
 tk work          # kill a session, or tk work:2 for one window
 tfreeze work     # suspend the work running in a session
 tthaw work       # resume it
+t work           # attach/create; switches instead of nesting tmux
+tn work          # create named tmux session
+ta work          # attach/switch to named session
+td               # detach current tmux client
 ```
+
+`cheat edit NAME` edits a private guide. `cheat pin NAME` moves it to the front
+of `cheat list` and `cheat menu`; `cheat unpin NAME` returns it to normal order.
+Existing aliases/functions win; use `sk tmux` if your `t` means something else.
+The scratch stack is private, persistent cache storage, not a secret vault.
 
 ## Alias or function?
 

@@ -5,6 +5,9 @@
 ## Reach first
 
 ```sh
+sk agents            # local process names/resources, not task progress
+sk agents HOST       # same on an explicit SSH alias (no credential copying)
+t status             # resource usage per tmux session, including child jobs
 git status -sb       # know the checkout and any existing edits
 codex               # start Codex here
 claude              # start Claude Code here
@@ -15,6 +18,28 @@ agy                 # start Antigravity CLI here
 Run one harness per task in its own tmux session and Git worktree.
 Read this repo's instructions before editing. Keep secrets out of prompts,
 commits, logs and handoffs.
+
+## A quick question, saved for later
+
+```sh
+sk ask codex 'Explain the Vim command ciw'
+sk ask claude 'Explain git restore --staged'
+sk ask agy 'What is a tmux session?'
+sk tmp peek                  # last successful answer
+sk tmp peek | sk clip copy   # copy it; terminal permission may be needed
+sk tmp path                  # saved file path
+```
+
+Only the supplied question is passed; `-` reads it from stdin. The CLI runs in
+an empty temporary working directory with its default model and existing login.
+Codex is read-only, Claude has tools disabled, and agy uses plan/sandbox mode.
+Provider settings/policies still apply. Answers are never executed. Each call
+uses your provider allowance; no automatic polling or scheduled calls occur.
+
+`sk agents` is a process snapshot. It cannot see cloud work or know whether an
+agent is thinking, waiting or done. Generic Node/Python names may hide a CLI.
+Use the provider's task UI for that; use `t status` to locate resource-heavy
+sessions. Neither helper reads process arguments, conversations or pane text.
 
 ## Continue a conversation
 

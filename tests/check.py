@@ -171,10 +171,17 @@ with tempfile.TemporaryDirectory(prefix='shell-kit-check-') as tmp:
         assert len(tm('list-windows').splitlines()) == 2, 'narrow help needs its own resizable window'
         help_pane = tm('display-message', '-p', '#{pane_id}')
         assert help_pane != pane
+        cheat('open', 'grep')
+        assert len(tm('list-windows').splitlines()) == 2, 'reopening narrow help from origin must not duplicate window'
         tm('resize-window', '-t', help_pane, '-x', '155', '-y', '30')
         assert tm('display-message', '-p', '-t', help_pane, '#{pane_width}') == '155'
         cheat('grep', help_pane)
         assert len(tm('list-windows').splitlines()) == 1, 'help toggle must restore work window'
+        tm('resize-window', '-t', pane, '-x', '90', '-y', '30')
+        cheat('grep')
+        assert len(tm('list-windows').splitlines()) == 2
+        cheat('grep')
+        assert len(tm('list-windows').splitlines()) == 1, 'help toggle from origin pane must close narrow window'
         print('PASS: search, installer, shell syntax, tmux focus/stack/toggle/ownership/profile')
     finally:
         sp.run(['tmux', '-S', sock, 'kill-server'], env=env, stdout=sp.DEVNULL, stderr=sp.DEVNULL)

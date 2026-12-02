@@ -47,6 +47,11 @@ def check_shell_syntax():
         ROOT / 'vanilla' / 'shell-kit-search',
         ROOT / 'vanilla' / 'tmenu',
         ROOT / 'vanilla' / 'tsessions',
+        ROOT / 'vanilla' / 'sk',
+        ROOT / 'vanilla' / 'tmux-workspace',
+        ROOT / 'vanilla' / 'reference-library',
+        ROOT / 'vanilla' / 'scratch-stack',
+        ROOT / 'vanilla' / 'clipboard',
     ]
 
     for script in scripts_to_check:
@@ -367,6 +372,11 @@ def check_bash32_nounset_array_expansion():
         ROOT / 'vanilla' / 'shell-kit-search',
         ROOT / 'vanilla' / 'tmenu',
         ROOT / 'vanilla' / 'tsessions',
+        ROOT / 'vanilla' / 'sk',
+        ROOT / 'vanilla' / 'tmux-workspace',
+        ROOT / 'vanilla' / 'reference-library',
+        ROOT / 'vanilla' / 'scratch-stack',
+        ROOT / 'vanilla' / 'clipboard',
         ROOT / 'integrations' / 'shell.sh',
     ]
 
@@ -744,7 +754,7 @@ echo "MOCK_TMUX_ACTION: $@"
         # 4b: vanilla/cheat without arguments when fzf is missing degrades cleanly to 'list'
         res_vcheat_list = sp.run([BASH, str(ROOT / 'vanilla' / 'cheat')], env=env, capture_output=True, text=True)
         assert res_vcheat_list.returncode == 0, f"vanilla/cheat with no args failed: {res_vcheat_list.stderr}"
-        assert res_vcheat_list.stdout.startswith("Sheets:"), f"vanilla/cheat did not fall back to list: {res_vcheat_list.stdout}"
+        assert "Sheets:" in res_vcheat_list.stdout, f"vanilla/cheat did not fall back to list: {res_vcheat_list.stdout}"
 
         # 4c: bin/cheat-enhanced view with missing less degrades to plain output without error
         res_echeat = sp.run([sys.executable, str(ROOT / 'bin' / 'cheat-enhanced'), 'view', 'tmux'], env=env, capture_output=True, text=True)
