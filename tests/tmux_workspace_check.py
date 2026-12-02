@@ -196,3 +196,36 @@ with tempfile.TemporaryDirectory(prefix='shell-kit-tmux-') as tmp:
             client.wait(timeout=5)
         tm('kill-server', check=False)
         time.sleep(0.1)  # Let shells finish HUP cleanup before deleting HOME.
+
+# The installer links runtime/bin/tmux-workspace to the checkout, and t/tn call
+# it by that name: delegated commands and new servers must still find tsessions
+# and its systemd scope. Stubs record the scope without touching systemd.
+with tempfile.TemporaryDirectory(prefix='shell-kit-tmux-link-') as tmp:
+    home = Path(tmp)
+    bindir = home / 'bin'
+    bindir.mkdir()
+    socket = str(home / 'tmux.sock')
+    log = home / 'scope.log'
+    stubs = {'tmux': 'exec ' + shlex.quote(TMUX) + ' -S ' + shlex.quote(socket) + ' "$@"',
+             'systemctl': 'exit 0',
+             'systemd-run': 'echo scoped >> ' + shlex.quote(str(log)) +
+                            '\nwhile [ "$1" != tmux ]; do shift; done\nexec "$@"'}
+    for name, body in stubs.items():
+        (bindir / name).write_text('#!/bin/sh\n' + body + '\n')
+        (bindir / name).chmod(0o755)
+    link = bindir / 'tmux-workspace'
+    link.symlink_to(SCRIPT)
+    env = dict(os.environ, HOME=tmp, TERM='xterm-256color', SHELL_KIT_TMUX_SCOPE='test-scope',
+               PATH=str(bindir) + os.pathsep + os.environ['PATH'])
+    for key in ('TMUX', 'TMUX_PANE', 'SHELL_KIT_ROOT', 'BASH_ENV', 'ENV'):
+        env.pop(key, None)
+    try:
+        # Attaching needs a terminal; the session is created before that.
+        sp.run([BASH, str(link), 'new', 'linked'], env=env, capture_output=True, timeout=10)
+        assert log.exists() and log.read_text() == 'scoped\n', 'new server skipped the tsessions scope'
+        found = sp.run([BASH, str(link), 'find', 'linked'], env=env, text=True,
+                       capture_output=True, timeout=10)
+        assert found.returncode == 0 and 'linked' in found.stdout, found.stderr
+        print('PASS: installed symlink reaches tsessions for find and scoped session creation')
+    finally:
+        sp.run([TMUX, '-S', socket, 'kill-server'], capture_output=True)

@@ -2,7 +2,13 @@
 # A small tmux front door. Bash 3.2 and standard macOS/Linux tools only.
 set -euo pipefail
 export LC_ALL=C
-root=$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+# The installer runs this through a runtime symlink; follow it to the checkout.
+self=${BASH_SOURCE[0]:-$0}
+while [ -L "$self" ]; do
+    target=$(readlink "$self")
+    case $target in /*) self=$target ;; *) self=$(dirname "$self")/$target ;; esac
+done
+root=$(CDPATH='' cd -P -- "$(dirname "$self")/.." && pwd -P)
 
 fail() { printf 't: %s\n' "$*" >&2; exit 1; }
 usage() {
