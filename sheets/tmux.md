@@ -1,21 +1,61 @@
 # tmux · stay oriented
 
-**F1** toggle this sheet · F2 vim · F3 grep · F4 aliases · F5 git\
-F6 agents
-**Prefix = Ctrl-b**, release, then press the next key.
+**F1** toggle · F2 Vim · F3 search · F4 aliases · F5 Git · F6 agents
+**Session** = task · **window** = tab · **pane** = split view.
+**Prefix** is usually Ctrl-b: press it, release, then the next key.
+Check yours: `tmux show-options -gv prefix`. No key changes are required.
 
-## Reach first
+## Start, leave, return
 
-`Prefix ← ↓ ↑ →` focus pane · `Prefix ;` previous pane\
-`Prefix z` zoom/restore · `Prefix d` detach, keep work running\
-`Prefix [` scroll/copy · `Prefix ]` paste tmux buffer\
-`Prefix c` new window · `Prefix n/p` next/previous · `Prefix 0…9` jump\
-`Prefix %` split left/right · `Prefix "` split top/bottom\
-`Prefix ?` all bindings · `Prefix :` command prompt
+```sh
+t              # choose a session; create main when none exist
+t research     # return to research, or create it
+t list         # names and IDs; handy on a phone
+t detach       # leave everything running; reconnect with t
+t help         # command menu
+```
 
-## Copy and paste
+Inside tmux, `t NAME` switches without nesting. Session names match exactly.
+`t new NAME` insists on a new session; `t attach NAME` never creates one.
+`tn NAME`, `ta NAME`, `td` and `tmenu` remain available.
+Use `t open status` for a session named after a command.
 
-Copy mode uses one of two key sets. Check yours in a shell:
+## One small habit at a time
+
+1. Make a named session, then detach and return. Nothing is lost.
+2. Make one window per activity. Split only closely related work.
+3. Zoom a pane when reading; zoom again to restore the layout.
+
+| Do this | Keys after Prefix | Shell command |
+|---|---|---|
+| Move between panes | ← ↓ ↑ → | `t pane left` / `down` / `up` / `right` |
+| Next pane | o | `t pane` |
+| Zoom / restore | z | `t zoom` |
+| Split left / right | % | `t split` |
+| Split top / bottom | " | `t split down` |
+| New window | c | `t window` |
+| Next / previous window | n / p | `t next` / `t prev` |
+| Choose a session | s | `t` |
+| Detach, keep work | d | `t detach` |
+
+New splits/windows from `t` keep the current directory. Commands run at a shell
+prompt; while Vim owns the pane, use Prefix keys or return to its shell.
+`Prefix 0…9` jumps to a window; `Prefix ;` returns to the previous pane.
+`exit` closes a shell pane. Detach is the safe way to leave work running.
+
+## Phone / Termius
+
+Use `t` and `cheat tmux` when modifier keys are awkward. Use `t zoom` for a
+full-screen pane. Type `q` in help to close it and return to your work.
+Small screens use a temporary help window. Unknown SSH/phone profiles never
+auto-open sheets. Set `CHEAT_CLIENT=phone` for explicit phone behavior.
+Desktop and phone clients share layouts; separate sessions avoid competing
+for the same layout. Do not change `$TERM` to pretend to be another terminal.
+
+## Scroll, select, copy
+
+`Prefix [` enters copy mode; `Prefix ]` pastes the tmux buffer.
+Arrows move; PageUp/PageDown scroll. Check the active selection keys:
 
 ```sh
 tmux show-window-options -gv mode-keys
@@ -24,87 +64,34 @@ tmux show-window-options -gv mode-keys
 - **vi:** Space starts selection; Enter copies; q leaves.
 - **emacs:** Ctrl-Space starts; Alt-w copies; Escape leaves.
 
-Move with arrows; PageUp/PageDown scroll. tmux's buffer and your OS
-clipboard are separate unless clipboard integration is available.
+Tmux buffers and the OS clipboard are separate. `sk clip copy` reads stdin;
+`sk clip paste` prints a supported clipboard. SSH clipboard behavior depends on
+the client. Do not assume the remote server's clipboard is your phone's.
 
-## Sessions, without memorizing the picker
-
-```sh
-tl             # list sessions: windows, idle time, command, path
-tl studio      # search name, running command, or working directory
-tmenu          # session manager: attach, create, rename, kill
-tn research    # create named session
-ta research    # attach / switch by name or pattern
-ta             # reattach the most recent session
-ta research:2  # exact session, that window
-td             # detach
-tk work        # kill a session; tk work:2 kills one window
-tfreeze work   # suspend the work running in it
-tthaw work     # resume it
-```
-
-`tl` answers "which session was the build in?" when the names are `0`, `1`, `2`.
-`ta` needs enough of a pattern to be unambiguous; it lists the rivals otherwise.
-
-## Sessions that outlive the terminal
-
-`tn` starts the tmux server inside its own systemd scope. A server started
-straight from a terminal shares that terminal's cgroup, so closing the window,
-or systemd-oomd reclaiming it under memory pressure, takes every session with
-it. Only the server needs the scope: it forks every window and pane, so they
-inherit it.
+## Keep sessions light
 
 ```sh
-systemctl --user status shell-kit-tmux.scope   # where the sessions live
-SHELL_KIT_TMUX_SCOPE=off tn work               # opt out for one session
+t status          # server + pane-process CPU/memory snapshot
+t prune 7         # preview empty sessions inactive for at least 7 days
+t prune 7 --apply # recheck candidates, then remove eligible sessions
 ```
 
-Without systemd, as on macOS, this is a plain `tmux` call and nothing changes.
+Pruning protects attached sessions, foreground/background/stopped jobs,
+custom pane commands, shared windows, retained output and uncertain snapshots.
+It only considers sleeping Bash/Zsh shells without other pane processes.
+Recent session or window activity also protects them. There is no daemon.
+Apply discards those shells' scrollback and shell state; inspect the preview.
+Process snapshots cannot prove what arbitrary shell builtins are doing.
+Processes detached from both a pane's process tree and TTY are outside scope.
+CPU is `ps` lifetime average; shared memory can be counted more than once.
 
-## Clearing out stale work
+## Discover without memorizing
 
-```sh
-tl                 # what is idle, and what is running in it
-tk old-branch      # kill that session
-tk old-branch:3    # kill one window; a colon means an exact tmux target
-tfreeze big-build  # SIGSTOP everything running in its panes
-tthaw big-build    # SIGCONT the same processes
-```
-
-Freezing releases **CPU, not memory** — suspended processes keep their pages,
-so kill a session to reclaim RAM. It reaches the work rather than the pane's
-shell, because job control gives each job its own process group. A session
-holding nothing but an idle shell reports that there was nothing to suspend.
-
-## Reconnecting from another machine
-
-Log in and use `tl` and `ta` normally, or go straight there in one command.
-Startup files skip non-interactive shells, so name the command in full:
-
-```sh
-sk='$HOME/.local/share/shell-kit-runtime/bin/tsessions'
-ssh HOST -t "$sk attach studio"   # land straight inside that session
-ssh HOST -t "$sk attach"          # most recent session
-ssh HOST "$sk list"               # just look, no terminal needed
-```
-
-`-t` is required to attach: tmux needs a terminal. Landing directly in a session
-means no prefix key is needed to arrive, which matters on a phone keyboard.
-Closing the client detaches it; the session keeps running.
-
-## Small improvements
-
-`Prefix ,` rename window · `Prefix $` rename session\
-`Prefix { / }` swap panes · `Prefix Space` cycle layouts\
-`Prefix Ctrl-← ↓ ↑ →` resize · `Prefix !` pane to separate window
-
-Reload edits to your configuration:
-
-```sh
-tmux source-file ~/.tmux.conf
-```
-
-`exit` closes a shell pane; detaching preserves it.\
+`Prefix ?` shows your actual bindings · `Prefix :` opens tmux's prompt.
+`Prefix ,` renames a window · `Prefix $` renames a session.
+`Prefix !` moves a pane into its own window.
+Close sheets before `Prefix Space` cycles layouts: help is a normal pane.
+Edit your guide with `cheat edit tmux` and reopen it to see the changes.
 [tmux manual](https://man.openbsd.org/tmux.1)
 
 ## Should I use tmux for this?
@@ -112,3 +99,16 @@ tmux source-file ~/.tmux.conf
 - Will the work need to survive an SSH disconnect?
 - Do I need several shells visible together?
 - Will I return to this named workspace later?
+
+## Session search, scoped server, and lifecycle
+
+```sh
+tl                 # list sessions: windows, idle time, command, path
+tl studio          # search name, running command, or working directory
+tmenu              # session manager: attach, create, rename, kill
+ta studio          # attach / switch by name, command or directory pattern
+ta                 # reattach the most recent session
+tk old-branch      # kill that session; tk old-branch:3 kills one window
+tfreeze big-build  # SIGSTOP the work in its panes (frees CPU, not RAM)
+tthaw big-build    # SIGCONT the same processes
+```

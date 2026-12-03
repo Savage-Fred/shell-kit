@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Native local clipboard; tmux's own OSC 52 support for remote copies.
+set -euo pipefail
+action=${1:-help}
+has() { command -v "$1" >/dev/null 2>&1; }
+remote=0; [ -z "${SSH_CONNECTION-}${SSH_TTY-}" ] || remote=1
+case $action in
+    help|-h|--help)
+        cat <<'HELP'
+sk clip copy    Copy stdin. Uses the local OS clipboard, then tmux / OSC 52.
+sk clip paste   Read the local OS clipboard (never requests remote clipboard).
+sk clip buffer  Read tmux's newest paste buffer, which may differ from the OS.
+Remote copy needs terminal clipboard permission. Apple Terminal over SSH:
+run ssh HOST 'COMMAND' | pbcopy on your Mac. No settings are changed here.
+HELP
+        exit ;;
+    buffer) exec tmux save-buffer - ;;
+    copy|paste) ;;
+    *) printf 'Usage: sk clip copy|paste|buffer\n' >&2; exit 2 ;;
+esac
+[ "$#" -le 1 ] || { printf 'Clipboard commands take input on stdin\n' >&2; exit 2; }
+if [ "$remote" = 0 ]; then
+    if [ "$action" = copy ]; then
+        if has pbcopy; then exec pbcopy; fi
+        if [ -n "${WAYLAND_DISPLAY-}" ] && has wl-copy; then exec wl-copy; fi
+        if [ -n "${DISPLAY-}" ] && has xclip; then exec xclip -selection clipboard; fi
+        if [ -n "${DISPLAY-}" ] && has xsel; then exec xsel --clipboard --input; fi
+    else
+        if has pbpaste; then exec pbpaste; fi
+        if [ -n "${WAYLAND_DISPLAY-}" ] && has wl-paste; then exec wl-paste --no-newline; fi
+        if [ -n "${DISPLAY-}" ] && has xclip; then exec xclip -selection clipboard -o; fi
+        if [ -n "${DISPLAY-}" ] && has xsel; then exec xsel --clipboard --output; fi
+    fi
+fi
+[ "$action" = copy ] || { printf 'No local clipboard reader. Use sk clip buffer for tmux.\n' >&2; exit 1; }
+umask 077
+file=$(mktemp "${TMPDIR:-/tmp}/shell-kit-clip.XXXXXX")
+trap 'rm -f "$file"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
+cat > "$file"
+if [ -n "${TMUX-}" ] && has tmux; then
+    tmux load-buffer -w "$file"
+    printf 'Saved tmux buffer; requested terminal clipboard copy. Terminal permission is required.\n' >&2
+else
+    [ "${TERM_PROGRAM-}" != Apple_Terminal ] || { printf 'Use a local pbcopy pipeline from your Mac for this SSH connection.\n' >&2; exit 1; }
+    bytes=$(wc -c < "$file")
+    [ "$bytes" -le 100000 ] || { printf 'OSC 52 copy limited to 100 KB; use a file transfer for this content.\n' >&2; exit 1; }
+    has base64 || { printf 'OSC 52 copy needs base64\n' >&2; exit 1; }
+    # Write only to the controlling terminal, including from Vim system().
+    # Opening /dev/tty fails closed in unattended jobs; escapes never enter stdout.
+    exec 3>/dev/tty || { printf 'No terminal for clipboard copy\n' >&2; exit 1; }
+    printf '\033]52;c;' >&3
+    base64 < "$file" | tr -d '\r\n' >&3
+    printf '\007' >&3
+    printf 'Requested terminal clipboard copy; approval/support depends on the terminal.\n' >&2
+fi

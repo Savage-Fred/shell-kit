@@ -1,0 +1,281 @@
+#!/usr/bin/env bash
+# A small tmux front door. Bash 3.2 and standard macOS/Linux tools only.
+set -euo pipefail
+export LC_ALL=C
+# The installer runs this through a runtime symlink; follow it to the checkout.
+self=${BASH_SOURCE[0]:-$0}
+while [ -L "$self" ]; do
+    target=$(readlink "$self")
+    case $target in /*) self=$target ;; *) self=$(dirname "$self")/$target ;; esac
+done
+root=$(CDPATH='' cd -P -- "$(dirname "$self")/.." && pwd -P)
+
+fail() { printf 't: %s\n' "$*" >&2; exit 1; }
+usage() {
+    cat <<'EOF'
+t                    Choose a session (or create main if there are none)
+t NAME               Attach to exactly NAME, creating it if needed
+t new NAME           Create a new session; t attach NAME requires it to exist
+t list               List sessions, including their stable IDs
+t find [PATTERN]     List/search by name, running command or path (also: tl)
+t status             One resource snapshot: panes, processes, CPU and memory
+t prune DAYS         Preview old, detached sessions containing idle shells
+t prune DAYS --apply Recheck and remove only eligible sessions
+t kill PATTERN       Kill a session by pattern, or SESSION:WINDOW (also: tk)
+t freeze|thaw PAT    Suspend or resume a session's pane processes
+t split              Split side by side in this directory
+t split down         Split above/below in this directory
+t window             New window in this directory
+t pane [left|right|up|down]  Focus the next pane, or a direction
+t zoom | next | prev | detach
+
+Inside tmux, attach switches sessions without nesting. No background cleanup.
+Phone: type these commands; no function keys or modifier chords are needed.
+EOF
+}
+case "${1-}" in -h|--help|help) usage; exit 0 ;; esac
+command -v tmux >/dev/null 2>&1 || fail 'tmux is not installed.'
+tm=(tmux)
+# Honor the current server, including named sockets; do not fall back to default.
+if [ -n "${TMUX-}" ]; then
+    socket=${TMUX%,*}; socket=${socket%,*}
+    [ -n "$socket" ] || fail 'TMUX has no socket path.'
+    tm+=(-S "$socket")
+fi
+tm() { ${tm[@]+"${tm[@]}"} "$@"; }
+clean() { tr -d '\000-\037\177'; }
+name_for() { tm display-message -p -t "$1" '#{session_name}' | clean; }
+require_pane() { [ -n "${TMUX-}" ] && [ -n "${TMUX_PANE-}" ] || fail 'run this command inside tmux.'; }
+register_client() {
+    [ -z "${TMUX-}" ] && [ -t 0 ] || return 0
+    local cheat="$HOME/.local/share/shell-kit-runtime/bin/cheat"
+    [ -x "$cheat" ] && "$cheat" register >/dev/null 2>&1 || true
+}
+exact_id() {
+    # An explicit $ID is useful when a name contains tmux target punctuation.
+    local target id
+    case "$1" in
+        \$[0-9]*) [[ "$1" =~ ^\$[0-9]+$ ]] || return 1; target=$1 ;;
+        *) target="=$1" ;;
+    esac
+    tm has-session -t "$target" 2>/dev/null || return 1
+    id=$(tm display-message -p -t "$target" '#{session_id}' 2>/dev/null) || return 1
+    [[ "$id" =~ ^\$[0-9]+$ ]] || return 1
+    printf '%s\n' "$id"
+}
+enter() {
+    if [ -n "${TMUX-}" ]; then tm switch-client -t "$1"
+    else register_client; tm attach-session -t "$1"; fi
+}
+create() {
+    [ -n "$1" ] || fail 'supply a session name.'
+    case "$1" in -*|*[!a-zA-Z0-9_\ -]*) fail 'new names may use letters, numbers, spaces, _ and -.' ;; esac
+    # Do not let punctuation become a fuzzy target or a tmux command separator.
+    local created
+    if [ -z "${TMUX-}" ] && [ -x "$root/vanilla/tsessions" ]; then
+        created=$("$root/vanilla/tsessions" run new-session -d -P -F '#{session_id}' -s "$1") || return
+    else
+        created=$(tm new-session -d -P -F '#{session_id}' -s "$1") || return
+    fi
+    enter "$created"
+}
+session_rows() {
+    tm list-sessions -F '#{session_id}|#{session_attached}|#{session_activity}|#{session_windows}|#{session_created}'
+}
+fingerprint_format='#{W:#{window_id}/#{window_activity}/#{window_linked}/#{P:#{pane_id}/#{pane_pid}/#{pane_dead}/#{pane_pipe}/#{pane_in_mode}/#{?pane_start_command,1,0}/#{||:#{==:#{pane_current_command},bash},#{==:#{pane_current_command},zsh}};};}'
+
+# One process scan per snapshot, never argv/environment/cwd or pane contents.
+# Descendants and orphaned processes that still share the pane TTY count too.
+snapshot() {
+    sessions=$(session_rows) || return 1
+    # Capture topology before scanning processes; the final in-server comparison
+    # rejects panes/windows or foreground commands changed during the scan.
+    fingerprints=$(tm list-sessions -F "#{session_id}|$fingerprint_format") || return 1
+    panes=$(tm list-panes -a -F '#{session_id}|#{pane_id}|#{pane_pid}|#{pane_dead}|#{window_linked}|#{window_activity}|#{pane_pipe}|#{pane_in_mode}|#{?pane_start_command,1,0}') || return 1
+    processes=$(ps -A -o pid= -o ppid= -o pcpu= -o rss= -o stat= -o tty= -o comm=) || return 1
+    summary=$(awk '
+        FILENAME == ARGV[1] {
+            n = split($0, p, "|")
+            if (n != 9 || p[1] !~ /^\$[0-9]+$/ || p[2] !~ /^%[0-9]+$/) { bad=1; next }
+            for (j=3; j<=9; j++) if (p[j] !~ /^[0-9]+$/) bad=1
+            row[++nr]=$0; roots[p[3]]=1; next
+        }
+        {
+            if (NF < 7 || $1 !~ /^[0-9]+$/ || $2 !~ /^[0-9]+$/ ||
+                $3 !~ /^[0-9]+([.][0-9]+)?$/ || $4 !~ /^[0-9]+$/) { bad=1; next }
+            pid=$1; parent[pid]=$2; cpu[pid]=$3; rss[pid]=$4
+            state[pid]=$5; tty[pid]=$6
+            # comm can be a path containing spaces; retain it as a single value.
+            cmd=$0; for (j=1; j<=6; j++) sub(/^[[:space:]]*[^[:space:]]+[[:space:]]*/, "", cmd)
+            sub(/^.*\//, "", cmd); sub(/^-/, "", cmd); command[pid]=cmd
+        }
+        END {
+            if (bad || !nr) exit 1
+            for (r in roots) if (tty[r] != "" && tty[r] != "?" && tty[r] != "??") terminal[tty[r]]=r
+            for (pid in parent) {
+                ancestor=pid; hops=0
+                while (!(ancestor in roots) && ancestor in parent && parent[ancestor] != ancestor && ++hops<256) ancestor=parent[ancestor]
+                if (!(ancestor in roots)) ancestor=terminal[tty[pid]]
+                if (ancestor in roots) { count[ancestor]++; cpus[ancestor]+=cpu[pid]; memory[ancestor]+=rss[pid] }
+            }
+            for (i=1; i<=nr; i++) {
+                split(row[i], p, "|"); s=p[1]; r=p[3]
+                if (seen[s,r]++) continue
+                np[s]++; nc[s]+=count[r]; sc[s]+=cpus[r]; sm[s]+=memory[r]
+                if (p[6]+0 > activity[s]+0) activity[s]=p[6]
+                if (p[4]) reason[s]="retained dead pane"
+                else if (p[5]) reason[s]="linked window"
+                else if (p[7] || p[8]) reason[s]="pane pipe or copy mode"
+                else if (p[9]) reason[s]="custom pane command"
+                else if (!(r in parent)) reason[s]="unknown process"
+                else if (count[r]>1) reason[s]="active/background job"
+                else if (command[r] != "bash" && command[r] != "zsh") reason[s]="non-shell program"
+                else if (state[r] !~ /^S/) reason[s]="shell not sleeping"
+            }
+            for (s in np) printf "%s|%d|%d|%.1f|%.1f|%.0f|%s\n", s,np[s],nc[s],sc[s],sm[s]/1024,activity[s],reason[s] ? reason[s] : "idle shells"
+        }
+    ' <(printf '%s\n' "$panes") <(printf '%s\n' "$processes")) || return 1
+}
+
+assessment() {
+    local wanted=$1 row pane_count proc_count cpu memory window_activity reason
+    row=$(printf '%s\n' "$sessions" | awk -F '|' -v id="$wanted" '$1==id {print}')
+    IFS='|' read -r sid attached activity windows created <<< "$row"
+    [[ "$sid" =~ ^\$[0-9]+$ ]] || return 1
+    for value in "$attached" "$activity" "$windows" "$created"; do
+        [[ "$value" =~ ^[0-9]+$ ]] || return 1
+    done
+    row=$(printf '%s\n' "$summary" | awk -F '|' -v id="$wanted" '$1==id {print}')
+    [ -n "$row" ] || return 1
+    IFS='|' read -r sid pane_count proc_count cpu memory window_activity reason <<< "$row"
+    latest=$activity
+    [ "$created" -le "$latest" ] || latest=$created
+    [ "$window_activity" -le "$latest" ] || latest=$window_activity
+    idle_days=$(( (now-latest)/86400 )); [ "$idle_days" -ge 0 ] || idle_days=0
+    decision=$reason
+    if [ "$attached" -gt 0 ]; then decision=attached
+    elif [ "$operation" = prune ] && [ "$latest" -gt "$cutoff" ]; then decision=recent
+    fi
+    metrics="$pane_count panes / $proc_count processes / CPU $cpu% / $memory MiB"
+}
+
+operation=${1:-pick}
+[ "$#" -eq 0 ] || shift
+case "$operation" in
+    pick)
+        [ "$#" -eq 0 ] || fail 'usage: t'
+        if ! session_rows >/dev/null 2>&1; then
+            [ -t 0 ] && [ -t 1 ] || { printf 'No sessions. Create one with: t NAME\n'; exit 0; }
+            create "${SHELL_KIT_TMUX_SESSION:-main}"
+        elif [ -n "${TMUX-}" ]; then tm choose-tree -s
+        elif [ -t 0 ] && [ -t 1 ]; then register_client; tm attach-session \; choose-tree -s
+        else "$0" list; fi ;;
+    find|search|kill|freeze|thaw)
+        op=$operation
+        case "$op" in find|search) op=list ;; esac
+        exec "$root/vanilla/tsessions" "$op" "$@" ;;
+    new|attach|open)
+        [ "$#" -eq 1 ] || fail "usage: t $operation NAME"
+        if [ "$operation" = new ]; then create "$1"
+        elif selected=$(exact_id "$1"); then enter "$selected"
+        elif [ "$operation" = attach ]; then fail 'no session with that exact name or ID.'
+        else create "$1"; fi ;;
+    list)
+        [ "$#" -eq 0 ] || fail 'usage: t list'
+        rows=$(session_rows 2>/dev/null) || { printf 'No sessions. Create one with: t NAME\n'; exit 0; }
+        while IFS='|' read -r sid attached activity windows created; do
+            label=detached; [ "$attached" = 0 ] || label=attached
+            printf '%s  %s  (%s windows, %s)\n' "$sid" "$(name_for "$sid")" "$windows" "$label"
+        done <<< "$rows" ;;
+    status|prune)
+        days=7; apply=0
+        if [ "$operation" = prune ]; then
+            [ "$#" -ge 1 ] && [ "$#" -le 2 ] || fail 'usage: t prune DAYS [--apply]'
+            days=$1
+            [[ "$days" =~ ^[1-9][0-9]*$ ]] && [ "${#days}" -le 5 ] && [ "$days" -le 36500 ] || fail 'DAYS must be 1 to 36500.'
+            if [ "$#" -eq 2 ]; then [ "$2" = --apply ] || fail 'usage: t prune DAYS [--apply]'; apply=1; fi
+        else [ "$#" -eq 0 ] || fail 'usage: t status'; fi
+        session_rows >/dev/null 2>&1 || { printf 'No sessions. Create one with: t NAME\n'; exit 0; }
+        # Pin this snapshot and every destructive recheck to the same server.
+        server=$(tm display-message -p '#{pid}|#{start_time}|#{socket_path}') || fail 'cannot identify tmux server.'
+        socket=${server#*|}; socket=${socket#*|}; [ -n "$socket" ] || fail 'cannot identify tmux socket.'
+        tm=(tmux -S "$socket")
+        now=$(date +%s); [[ "$now" =~ ^[0-9]+$ ]] || fail 'cannot read current time.'
+        cutoff=$((now-days*86400))
+        snapshot || fail 'could not read a complete tmux/process snapshot; no sessions removed.'
+        original=$sessions
+        if [ "$operation" = status ]; then
+            printf 'tmux resource snapshot (pane processes, including descendants)\n'
+            printf '%s\n' "$processes" | awk -v pid="${server%%|*}" '$1==pid {printf "Server: CPU %.1f%% / %.1f MiB\n", $3, $4/1024}'
+        else
+            printf 'Prune %s+ days: detached, idle Bash/Zsh shells only.\n' "$days"
+            [ "$apply" = 1 ] || printf 'Preview only. Apply with: t prune %s --apply\n' "$days"
+        fi
+        while IFS='|' read -r candidate old_attached old_activity old_windows old_created; do
+            assessment "$candidate" || fail 'incomplete session data; no further sessions removed.'
+            label=$(name_for "$candidate")
+            if [ "$operation" = status ]; then
+                printf '%s  %s\n  %s; %sd idle; %s\n' "$candidate" "$label" "$metrics" "$idle_days" "$decision"
+            elif [ "$decision" != 'idle shells' ]; then
+                printf 'KEEP   %s  %s (%s)\n' "$candidate" "$label" "$decision"
+            elif [ "$apply" = 0 ]; then
+                printf 'REMOVE %s  %s (%sd idle)\n' "$candidate" "$label" "$idle_days"
+            else
+                current_server=$(tm display-message -p '#{pid}|#{start_time}|#{socket_path}') || fail 'server disappeared; stopped.'
+                [ "$server" = "$current_server" ] || fail 'server changed; stopped.'
+                snapshot || fail 'recheck failed; no further sessions removed.'
+                if ! assessment "$candidate" || [ "$created" != "$old_created" ] || [ "$decision" != 'idle shells' ]; then
+                    printf 'KEEP   %s  %s (changed during recheck)\n' "$candidate" "$label"
+                    continue
+                fi
+                fingerprint=$(printf '%s\n' "$fingerprints" | awk -F '|' -v id="$candidate" '$1==id {print $2}')
+                [ -n "$fingerprint" ] || fail 'missing pane fingerprint; stopped.'
+                # No user text enters this command. The fingerprint contains
+                # only tmux-generated IDs, numbers and literal separators.
+                guard="#{&&:#{==:#{session_attached},0},#{&&:#{==:#{session_created},$created},#{&&:#{==:#{session_activity},$activity},#{==:$fingerprint_format,$fingerprint}}}}"
+                tm if-shell -t "$candidate" -F "$guard" "kill-session -t $candidate" || fail 'tmux refused removal; stopped.'
+                if tm has-session -t "$candidate" 2>/dev/null; then
+                    printf 'KEEP   %s  %s (changed before removal)\n' "$candidate" "$label"
+                else printf 'REMOVED %s  %s\n' "$candidate" "$label"; fi
+            fi
+        done <<< "$original"
+        if [ "$operation" = status ]; then
+            printf 'CPU is ps lifetime average; RSS may count shared memory twice.\n'
+            printf 'Linked windows appear in each session. No argv or pane text is read.\n'
+            printf 'Review old empty sessions with: t prune 7\n'
+        fi ;;
+    split|pane|window|zoom|next|prev|detach)
+        require_pane
+        if [ "$operation" = split ]; then
+            [ "$#" -le 1 ] || fail 'usage: t split [down]'
+            direction=-h
+            case "${1-}" in '') ;; down) direction=-v ;; *) fail 'usage: t split [down]' ;; esac
+            current_path=$(tm display-message -p -t "$TMUX_PANE" '#{pane_current_path}')
+            tm split-window "$direction" -t "$TMUX_PANE" -c "$current_path"
+        elif [ "$operation" = pane ]; then
+            [ "$#" -le 1 ] || fail 'usage: t pane [left|right|up|down]'
+            case "${1-}" in
+                '') tm select-pane -t "$TMUX_PANE" \; select-pane -t '.+' ;;
+                left) tm select-pane -t "$TMUX_PANE" -L ;;
+                right) tm select-pane -t "$TMUX_PANE" -R ;;
+                up) tm select-pane -t "$TMUX_PANE" -U ;;
+                down) tm select-pane -t "$TMUX_PANE" -D ;;
+                *) fail 'usage: t pane [left|right|up|down]' ;;
+            esac
+        else
+            [ "$#" -eq 0 ] || fail "usage: t $operation"
+            case "$operation" in
+                window)
+                    current_session=$(tm display-message -p -t "$TMUX_PANE" '#{session_id}')
+                    current_path=$(tm display-message -p -t "$TMUX_PANE" '#{pane_current_path}')
+                    tm new-window -t "$current_session:" -c "$current_path" ;;
+                zoom) tm resize-pane -Z -t "$TMUX_PANE" ;;
+                next|prev)
+                    current_session=$(tm display-message -p -t "$TMUX_PANE" '#{session_id}')
+                    if [ "$operation" = next ]; then tm next-window -t "$current_session"
+                    else tm previous-window -t "$current_session"; fi ;;
+                detach) tm detach-client ;;
+            esac
+        fi ;;
+    *) [ "$#" -eq 0 ] || fail 'usage: t NAME'; "$0" open "$operation" ;;
+esac

@@ -10,45 +10,51 @@ if [ ! -d "$ROOT/sheets" ]; then
     done
     ROOT=$(cd -P -- "$(dirname "$SELF")/.." && pwd)
 fi
-if [ -z "${1:-}" ]; then
-    if command -v fzf >/dev/null 2>&1 && [ -t 0 ] && [ -t 1 ]; then
-        sheets_list=$(for f in "$ROOT"/sheets/*.md; do [ -e "$f" ] || continue; n=${f##*/}; printf '%s\n' "${n%.md}"; done)
-        selected=$(printf '%s\n' "$sheets_list" | fzf --prompt='Sheet > ' --preview="cat \"$ROOT/sheets/{}.md\"" --preview-window='down:60%:wrap' || true)
-        if [ -n "$selected" ]; then
-            exec "$0" view "$selected"
-        fi
-        exit 0
-    fi
-    action=list
-else
-    action=$1
-fi
+export SHELL_KIT_ROOT="$ROOT"
+source "$ROOT/vanilla/reference-library"
+action=${1:-list}
+target=${TMUX_PANE-}
 case $action in
-    list) printf 'Sheets:'; for file in "$ROOT"/sheets/*.md; do name=${file##*/}; printf ' %s' "${name%.md}"; done; printf '\n'; exit ;;
+    list|search|path|edit|pin|unpin) skref_main "$@"; exit ;;
+    -h|--help|help) skref_list; exit ;;
+    menu) topic=$(skref_menu); [ -n "$topic" ] || exit 0 ;;
     profile) printf 'phone\n'; exit ;; # Manual help only in vanilla mode.
     register|attach|cleanup|close-owner|close|auto) exit 0 ;;
     auto-enabled) exit 1 ;;
-    view|open|edit) topic=${2:?Supply a reference name} ;;
-    *) topic=$action ;;
+    view|open) topic=${2:?Supply a reference name}; target=${3:-$target} ;;
+    *) topic=$action; target=${2:-$target} ;;
 esac
-case $topic in ''|*[!a-zA-Z0-9_-]*) printf 'Invalid reference name\n' >&2; exit 1;; esac
-file="$ROOT/sheets/$topic.md"
-[ -f "$file" ] || { printf 'Unknown reference: %s\n' "$topic" >&2; exit 1; }
-if [ "$action" = edit ]; then
-    # EDITOR is an executable name/path. Flags belong in an editor wrapper.
-    exec "${EDITOR:-vi}" "$file"
-elif [ -n "${TMUX-}" ] && [ "$action" != view ] && command -v less >/dev/null 2>&1; then
+file=$(skref_path "$topic")
+if [ -n "${TMUX-}" ] && [ "$action" != view ] && command -v less >/dev/null 2>&1; then
     # printf %q produces Bash quoting; invoke Bash explicitly, even under Zsh.
-    printf -v command 'exec bash %q view %q' "$HOME/.local/share/shell-kit-runtime/bin/cheat" "$topic"
-    exec tmux display-popup -E -w 80% -h 80% "$command"
+    printf -v command 'exec env XDG_CONFIG_HOME=%q bash %q view %q' "${XDG_CONFIG_HOME-}" "$HOME/.local/share/shell-kit-runtime/bin/cheat" "$topic"
+    set --; [ -z "$target" ] || set -- -t "$target"
+    IFS='|' read -r session origin pane current_topic current_origin columns rows < <(
+        tmux display-message -p "$@" '#{session_id}|#{window_id}|#{pane_id}|#{@shell_kit}|#{@shell_kit_origin}|#{window_width}|#{window_height}')
+    # Function keys run in tmux before the pager sees them. Scope a toggle to
+    # its original work window, even when invoked from the help window itself.
+    if [ -n "$current_topic" ] && [ -n "$current_origin" ]; then origin=$current_origin; fi
+    while IFS='|' read -r help_pane help_window help_topic help_origin; do
+        if [ "$help_topic" = "$topic" ] && [ "$help_origin" = "$origin" ]; then
+            if [ "$action" = open ]; then exec tmux select-window -t "$help_window"; fi
+            exec tmux kill-pane -t "$help_pane"
+        fi
+    done < <(tmux list-panes -s -t "$session" -F '#{pane_id}|#{window_id}|#{@shell_kit}|#{@shell_kit_origin}')
+    if [ "${CHEAT_CLIENT-}" = phone ] || [ "$columns" -lt 100 ] || [ "$rows" -lt 24 ]; then
+        # A full tmux window stays readable on phones and follows rotation.
+        # Tmux's command queue applies these markers to the newly created pane
+        # before another function-key job can inspect it. Keep q effective even
+        # if the user's work windows retain dead panes.
+        exec tmux new-window -t "$session:" -n "help:$topic" "$command" \; \
+            set-option -p @shell_kit "$topic" \; \
+            set-option -p @shell_kit_origin "$origin" \; \
+            set-option -p remain-on-exit off
+    fi
+    exec tmux display-popup -t "$pane" -E -w 80% -h 80% "$command"
 elif command -v less >/dev/null 2>&1 && [ -t 1 ]; then
     unset LESS LESSOPEN
     export LESSHISTFILE=- LESSCHARSET=utf-8 LESSKEY="$ROOT/integrations/less.keys"
-    exec less -R -i -+F -+X +g -P 'Sheila | q/F1-F6 close | arrows scroll | / search' "$file"
+    exec less -R -i -+F -+X +g -P 'q/F1-F6 close | / search | n next' < <(skref_content "$file")
 else
-    BAT_CMD=$(command -v bat || command -v batcat || true)
-    if [ -n "$BAT_CMD" ] && [ -t 1 ]; then
-        "$BAT_CMD" --plain "$file" 2>/dev/null && exit 0 || :
-    fi
-    cat "$file"
+    skref_content "$file"
 fi

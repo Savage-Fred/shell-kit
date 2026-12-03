@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+# Shared reference library. Bash 3.2 + standard Unix tools, no display backend.
+set -euo pipefail
+SKREF_ROOT=$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+case ${XDG_CONFIG_HOME-} in
+    /*) SKREF_CONFIG=$XDG_CONFIG_HOME ;;
+    *) SKREF_CONFIG=$HOME/.config ;;
+esac
+SKREF_DIR=$SKREF_CONFIG/shell-kit/sheets
+
+skref_fail() { printf 'cheat: %s\n' "$*" >&2; return 1; }
+skref_valid() { case ${1-} in ''|*[!a-zA-Z0-9_-]*) return 1 ;; esac; }
+skref_path() {
+    skref_valid "${1-}" || { skref_fail 'Use a sheet name: letters, numbers, _ or -.'; return 1; }
+    local file
+    for file in "$SKREF_DIR/$1.md" "$SKREF_ROOT/sheets/$1.md"; do
+        if [ -f "$file" ] && [ -r "$file" ]; then printf '%s\n' "$file"; return; fi
+    done
+    skref_fail "Unknown sheet: $1. Try cheat list, or cheat edit $1 to create it."
+}
+skref_content() {
+    # Never pass embedded escape sequences from editable guides to a terminal.
+    LC_ALL=C tr -d '\000-\010\013-\037\177' < "$1"
+}
+skref_topics() {
+    local file name
+    for file in "$SKREF_ROOT"/sheets/*.md "$SKREF_DIR"/*.md; do
+        [ -f "$file" ] && [ -r "$file" ] || continue
+        name=${file##*/}; name=${name%.md}
+        if skref_valid "$name"; then printf '%s\n' "$name"; fi
+    done | LC_ALL=C sort -u
+}
+skref_ordered() {
+    local name
+    {
+        if [ -f "$SKREF_DIR/.pins" ]; then
+            while IFS= read -r name || [ -n "$name" ]; do
+                skref_valid "$name" || continue
+                skref_path "$name" >/dev/null 2>&1 && printf '%s\n' "$name"
+            done < "$SKREF_DIR/.pins"
+        fi
+        skref_topics
+    } | awk '!seen[$0]++'
+}
+skref_list() {
+    local name file title mark
+    printf 'Sheets: (* personal)\n'
+    while IFS= read -r name; do
+        file=$(skref_path "$name"); mark=' '
+        [ "$file" != "$SKREF_DIR/$name.md" ] || mark='*'
+        title=$(awk '/^# / {sub(/^# +/, ""); gsub(/[[:cntrl:]]/, ""); print substr($0, 1, 60); exit}' "$file")
+        printf ' %s %-12s %s\n' "$mark" "$name" "$title"
+    done < <(skref_ordered)
+    printf '\ncheat NAME | menu | search WORDS | edit NAME | pin NAME\n'
+}
+skref_search() {
+    [ "$#" -gt 0 ] && [ -n "$*" ] || { skref_fail 'Usage: cheat search WORDS'; return 1; }
+    local name file
+    while IFS= read -r name; do
+        file=$(skref_path "$name")
+        # ENVIRON keeps backslashes literal; awk -v interprets escape sequences.
+        SKREF_QUERY="$*" SKREF_NAME="$name" awk '
+            BEGIN {query=tolower(ENVIRON["SKREF_QUERY"])}
+            index(tolower($0), query) {
+                gsub(/[[:cntrl:]]/, " ")
+                printf "%s:%d: %s\n", ENVIRON["SKREF_NAME"], FNR, $0
+            }' "$file"
+    done < <(skref_ordered)
+}
+skref_writable_dir() {
+    [ ! -L "$SKREF_DIR" ] || { skref_fail 'Personal sheets directory is a symlink; edit it directly.'; return 1; }
+    (umask 077; mkdir -p "$SKREF_DIR")
+    # Do not turn a config-directory alias to the bundled library into an edit.
+    [ ! "$SKREF_DIR" -ef "$SKREF_ROOT/sheets" ] || { skref_fail 'Personal sheets directory points to bundled sheets.'; return 1; }
+}
+skref_edit() {
+    [ "$#" -eq 1 ] && skref_valid "$1" || { skref_fail 'Usage: cheat edit NAME'; return 1; }
+    local file=$SKREF_DIR/$1.md source editor
+    local editor_args=()
+    skref_writable_dir
+    [ ! -L "$file" ] || { skref_fail 'Personal sheet is a symlink; edit its target directly.'; return 1; }
+    [ ! "$file" -ef "$SKREF_ROOT/sheets/$1.md" ] || { skref_fail 'Personal sheet is a hard link to the bundled sheet; copy it first.'; return 1; }
+    if [ ! -e "$file" ]; then
+        # noclobber avoids replacing a concurrently created personal sheet.
+        if source=$(skref_path "$1" 2>/dev/null); then
+            (umask 077; set -C; cat "$source" > "$file")
+        else
+            (umask 077; set -C; printf '# %s\n\n' "$1" > "$file")
+        fi
+    fi
+    [ -f "$file" ] || { skref_fail 'Personal sheet is not a regular file.'; return 1; }
+    editor=${VISUAL:-${EDITOR:-vi}}
+    if [ -x "$editor" ]; then exec "$editor" "$file"; fi
+    # Simple arguments, exactly as configs open: never eval editor configuration.
+    read -r -a editor_args <<< "$editor"
+    [ "${#editor_args[@]}" -gt 0 ] || { skref_fail 'Set VISUAL or EDITOR to an editor.'; return 1; }
+    exec ${editor_args[@]+"${editor_args[@]}"} "$file"
+}
+skref_pin() {
+    [ "$#" -eq 2 ] && skref_valid "$2" || { skref_fail 'Usage: cheat pin NAME / cheat unpin NAME'; return 1; }
+    local mode=$1 name=$2 file
+    skref_path "$name" >/dev/null
+    skref_writable_dir
+    [ ! -L "$SKREF_DIR/.pins" ] || { skref_fail 'Pin file is a symlink; fix it before saving pins.'; return 1; }
+    file=$(umask 077; mktemp "$SKREF_DIR/.pins.XXXXXX")
+    # Replace atomically: an interrupted write must not erase the saved order.
+    if { [ "$mode" != pin ] || printf '%s\n' "$name";
+         if [ -f "$SKREF_DIR/.pins" ]; then
+             SKREF_NAME="$name" awk '$0 != ENVIRON["SKREF_NAME"] && /^[A-Za-z0-9_-]+$/ && !seen[$0]++' "$SKREF_DIR/.pins"
+         fi; } > "$file" && mv "$file" "$SKREF_DIR/.pins"; then
+        printf '%s: %s\n' "$mode" "$name"
+    else
+        rm -f "$file"; return 1
+    fi
+}
+skref_menu() {
+    local name choice index
+    local topics=()
+    while IFS= read -r name; do topics[${#topics[@]}]=$name; done < <(skref_ordered)
+    printf 'Reference menu\n' >&2
+    for ((index=0; index<${#topics[@]}; index++)); do
+        printf ' %2d  %s\n' "$((index+1))" "${topics[index]}" >&2
+    done
+    while :; do
+        printf 'Number/name, /words to search, q to close: ' >&2
+        IFS= read -r choice || return 0
+        case $choice in
+            ''|q|quit) return 0 ;;
+            /*) skref_search "${choice#/}" >&2 || :; continue ;;
+            *[!0-9]*) name=$choice ;;
+            *)
+                # Bound decimal input before arithmetic (no expressions/octal).
+                if [ "${#choice}" -gt 6 ]; then printf 'Choose a listed number.\n' >&2; continue; fi
+                index=$((10#$choice - 1))
+                if [ "$index" -lt 0 ] || [ "$index" -ge "${#topics[@]}" ]; then
+                    printf 'Choose a listed number.\n' >&2; continue
+                fi
+                name=${topics[index]} ;;
+        esac
+        if skref_path "$name" >/dev/null; then printf '%s\n' "$name"; return; fi
+    done
+}
+skref_main() {
+    local action=${1:-list}; [ "$#" -eq 0 ] || shift
+    case $action in
+        list) skref_list ;;
+        path) [ "$#" -eq 1 ] || { skref_fail 'Usage: cheat path NAME'; return 1; }; skref_path "$1" ;;
+        search) skref_search "$@" ;;
+        edit) skref_edit "$@" ;;
+        pin|unpin) skref_pin "$action" "$@" ;;
+        menu) skref_menu ;;
+        *) skref_fail 'Usage: cheat list | path NAME | search WORDS | edit NAME | pin NAME | unpin NAME | menu' ;;
+    esac
+}
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then skref_main "$@"; fi

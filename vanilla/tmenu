@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Use tmux's existing session chooser instead of requiring fzf.
+# Use the same session entry point as t, without requiring fzf.
 set -euo pipefail
-if ! tmux list-sessions >/dev/null 2>&1; then
-    printf 'No sessions yet. Create one with: tn NAME\n'
-elif [ -n "${TMUX-}" ]; then
-    exec tmux choose-tree -s
-elif command -v tsessions >/dev/null 2>&1; then
-    # Route through tsessions so the server keeps its own systemd scope.
-    exec tsessions run attach-session \; choose-tree -s
-else
-    exec tmux attach-session \; choose-tree -s
+root=${SHELL_KIT_ROOT:-$HOME/.local/share/shell-kit}
+if [ ! -x "$root/vanilla/tmux-workspace" ]; then
+    self=${BASH_SOURCE[0]:-$0}
+    while [ -L "$self" ]; do
+        target=$(readlink "$self")
+        case $target in /*) self=$target ;; *) self=$(dirname "$self")/$target ;; esac
+    done
+    root=$(cd -P -- "$(dirname "$self")/.." && pwd)
 fi
+exec "$root/vanilla/tmux-workspace" "$@"

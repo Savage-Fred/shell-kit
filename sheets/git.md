@@ -6,6 +6,10 @@ Read `status` and `diff` before every commit. Check the branch you are on.
 
 ## Reach first
 
+`sk git` shows status. `sk git diff`, `staged`, `log`, `branches`, `worktrees`
+and `undo` provide focused views; `undo` shows reflog without changing files.
+Learn the native commands below as you use these shortcuts.
+
 ```sh
 git status -sb          # short status + branch and ahead/behind counts
 git diff                # unstaged changes

@@ -83,6 +83,15 @@ def needs_installer():
 
 
 SUITES = [
+    ('helpers_check', [sys.executable, '-B', 'tests/helpers_check.py'],
+     lambda: absent('bash', 'awk', 'ps', 'git')),
+    ('reference_library_check', [sys.executable, '-B', 'tests/reference_library_check.py'],
+     lambda: absent('bash', 'awk')),
+    ('reference_mobile_check', [sys.executable, '-B', 'tests/reference_mobile_check.py'],
+     lambda: absent_tmux() or absent('less')),
+    ('tmux_workspace_check', [sys.executable, '-B', 'tests/tmux_workspace_check.py'],
+     lambda: absent_tmux() or absent('ps', 'awk')),
+    ('vim_actions_check', [sys.executable, '-B', 'tests/vim_actions_check.py'], absent_editor),
     ('install_check', [sys.executable, '-B', 'tests/install_check.py'], needs_installer),
     ('install_keys', [sys.executable, '-B', 'tests/install_keys.py'], needs_installer),
     ('configs_check', [sys.executable, '-B', 'tests/configs_check.py'],

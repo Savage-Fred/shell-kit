@@ -106,7 +106,8 @@ def main():
                 # root-table keys; give that first attach a moment to settle.
                 time.sleep(.2)
                 os.write(fd, b'\x1bOP')
-                until(lambda: b'stay oriented' in terminal_output, 'vanilla tmux popup did not open')
+                until(lambda: b'stay oriented' in terminal_output and b'q/F1-F6 close' in terminal_output,
+                      'vanilla tmux guide did not open with close controls')
                 terminal_output.clear()
                 os.write(fd, b'\x1bOP')
                 until(lambda: str(result).encode() in terminal_output, 'popup did not restore work screen')
