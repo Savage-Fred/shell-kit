@@ -450,6 +450,34 @@ The `legacy/` directory preserves reviewed, portable existing Python utilities
 and their tests. Machine-specific fleet wrappers and whole dotfiles stay on
 the original machine; their defaults don't belong in a portable toolkit.
 
+## Windows (PowerShell 7)
+
+`windows/shell-kit.ps1` brings the same habits to a Windows prompt: readline
+keys (Emacs mode, bash-style Tab), `ls`/`ll`/`l`/`la`, `fif`, `sfind`, `dfind`,
+`pfind`, `aliases`, `cheat` with F1–F6, plus `which`, bash's `type` and
+`export`. When GNU tools are installed (for example `scoop install
+uutils-coreutils grep less ripgrep fd bat fzf`, or Git for Windows'
+`usr\bin`), `rm -rf`, `mkdir -p`, `cat`, `sort`, `find`, `diff` and friends run
+the real tools instead of PowerShell's look-alike aliases. tmux and `pgp` have
+no Windows build, so `tn`, `ta`, `tl`, `tk`, `td`, `tfreeze`, `tthaw`, `tmenu`,
+`tmux` and `pgp` run the shell-kit versions inside WSL, from the current folder.
+
+Add it to `$PROFILE`, after your own definitions (yours win) and before your
+own key bindings (its Emacs mode resets the key map):
+
+```powershell
+$SHELL_KIT = '\\wsl.localhost\Ubuntu\home\YOU\path\to\shell-kit'
+. ([scriptblock]::Create((Get-Content -Raw "$SHELL_KIT\windows\shell-kit.ps1")))
+```
+
+It is run as text because the default RemoteSigned policy refuses to
+dot-source scripts from `\\wsl.localhost`. Point `$SHELL_KIT` at the real
+checkout: Windows cannot follow a Linux symlink such as
+`~/.local/share/shell-kit` across that share. A checkout on a Windows drive
+can be dot-sourced directly, without `$SHELL_KIT`. `SHELL_KIT_WSL_DISTRO`
+selects a distribution other than the default; `SHELL_KIT_SHEETS` overrides
+the sheet folder.
+
 ## Edit and extend
 
 ```sh
@@ -502,6 +530,7 @@ command is correct on a machine without tmux, fzf or the Rich environment.
 | Installer and scanner | Bash, standard Unix tools | `install_check`, `install_keys`, `configs_check`, `legacy` |
 | Vanilla integration | tmux >= 3.2, less, an editor | `pty_check:vanilla`, `shell_keys:vanilla` |
 | Enhanced | fzf, the private Rich environment | `render_check`, `check`, `pty_check:enhanced`, `shell_keys:enhanced` |
+| Windows | PowerShell 7 (`pwsh`, or `pwsh.exe` via WSL interop) | `windows_check` |
 
 Name fragments select a subset, and a wedged PTY suite is capped rather than
 left to hang:

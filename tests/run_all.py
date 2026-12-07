@@ -75,6 +75,18 @@ def needs_vanilla_integration():
     return absent_tmux() or absent_editor() or absent('less')
 
 
+def absent_pwsh():
+    if shutil.which('pwsh'):
+        return ''
+    if not shutil.which('pwsh.exe'):
+        return 'needs pwsh (PowerShell 7)'
+    # WSL sees pwsh.exe on PATH but can only start it with interop enabled.
+    binfmt = Path('/proc/sys/fs/binfmt_misc')
+    if binfmt.is_dir() and not any(binfmt.glob('WSLInterop*')):
+        return 'needs WSL interop to start pwsh.exe; or run it from Windows'
+    return ''
+
+
 # The installer's own required tools, plus what its checks drive it through.
 def needs_installer():
     return absent('awk', 'cat', 'cmp', 'cp', 'date', 'dirname', 'grep', 'ln',
@@ -100,6 +112,7 @@ SUITES = [
     ('legacy', [sys.executable, '-m', 'unittest', 'discover', '-s',
                 'legacy/homelab-shell/scripts', '-p', 'test_*.py'], lambda: ''),
     ('pgp_check', [sys.executable, '-B', 'tests/pgp_check.py'], lambda: absent('gpg')),
+    ('windows_check', [sys.executable, '-B', 'tests/windows_check.py'], absent_pwsh),
     ('tsessions_check', [sys.executable, '-B', 'tests/tsessions_check.py'],
      absent_tmux),
     ('render_check', [sys.executable, '-B', 'tests/render_check.py'], absent_rich),
