@@ -52,6 +52,10 @@ while [ "$#" -gt 0 ]; do
     case $1 in
         --components)
             [ "$#" -ge 2 ] || die '--components needs a comma-separated list'
+            # read -a silently drops a trailing empty field and stops at a newline.
+            case $2 in
+                ''|,*|*,|*,,*|*$'\n'*) die 'Invalid --components list; use --uninstall to remove everything' ;;
+            esac
             selected=(0 0 0 0 0); interactive=0
             IFS=, read -r -a requested <<< "$2"
             for name in ${requested[@]+"${requested[@]}"}; do

@@ -237,7 +237,8 @@ bash install.sh --uninstall --dry-run
 bash install.sh --uninstall --yes
 ```
 
-`--components` is the complete desired selection, not an additive package list.
+`--components` takes the complete desired selection on one line. Empty lists
+and empty entries are rejected. Use `--uninstall` to remove all components.
 Required References are included automatically. Omitting other previously
 selected components removes them. `--yes` explicitly approves
 the displayed plan; without it, applying requires a terminal confirmation.
@@ -533,6 +534,8 @@ command is correct on a machine without tmux, fzf or the Rich environment.
 |---|---|---|
 | Helpers and teaching | Bash, awk, ps, Git; editor/tmux as applicable | `helpers_check`, `reference_library_check`, `tmux_workspace_check`, `vim_actions_check` |
 | Installer and scanner | Bash, standard Unix tools | `install_check`, `install_keys`, `configs_check`, `legacy` |
+| Portability | Bash, standard Unix tools, optional tmux and editor integrations | `portability_check` |
+| Session lifecycle | tmux >= 3.2, a systemd user manager for scope checks only | `tsessions_check` |
 | Vanilla integration | tmux >= 3.2, less, an editor | `pty_check:vanilla`, `shell_keys:vanilla` |
 | Enhanced | fzf, the private Rich environment | `render_check`, `check`, `pty_check:enhanced`, `shell_keys:enhanced` |
 | Windows | PowerShell 7 (`pwsh`, or `pwsh.exe` via WSL interop) | `windows_check` |

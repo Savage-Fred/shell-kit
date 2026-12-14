@@ -2,6 +2,7 @@
 """Session search/resolve checks against an isolated tmux server."""
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess as sp
 import sys
@@ -202,12 +203,18 @@ def main():
                 sibling.rmdir()
             # Creating the server through the scoped runner must leave it in
             # its own cgroup, so the terminal dying cannot take it along.
-            if shutil.which('systemd-run'):
-                tm('kill-server', check=False)
-                time.sleep(0.3)
-                made = run('run', 'new-session', '-d', '-s', 'scoped')
-                assert made.returncode == 0, made.stderr
-                time.sleep(0.5)
+            # Containers can ship systemd-run without a user manager. Match
+            # the runner's probe and exercise plain tmux on those hosts too.
+            can_scope = (shutil.which('systemd-run') and shutil.which('systemctl')
+                         and sp.run(['systemctl', '--user', 'show-environment'], env=env,
+                                    stdout=sp.DEVNULL, stderr=sp.DEVNULL).returncode == 0)
+            tm('kill-server', check=False)
+            time.sleep(0.3)
+            made = run('run', 'new-session', '-d', '-s', 'scoped')
+            assert made.returncode == 0, made.stderr
+            time.sleep(0.5)
+            assert tm('list-sessions', '-F', '#{session_name}').stdout.strip() == 'scoped'
+            if can_scope:
                 pid = tm('list-sessions', '-F', '#{pid}').stdout.strip().splitlines()[0]
                 if sys.platform == 'linux':
                     cgroup = Path('/proc/%s/cgroup' % pid).read_text()
@@ -240,12 +247,16 @@ def main():
                 if sys.platform == 'linux':
                     assert scope not in Path('/proc/%s/cgroup' % pid).read_text()
                 env['SHELL_KIT_TMUX_SCOPE'] = scope
+            else:
+                print('SKIP systemd scopes: no usable user manager, tested plain tmux fallback')
 
             # Suspending must reach the work, not the idle pane shell: job
             # control gives each job its own process group.
             tm('kill-server', check=False)
             time.sleep(0.3)
-            tm('new-session', '-d', '-s', 'busy')
+            # A login shell may reset PATH and hide a user-local tmux from
+            # the nested freeze command. Keep the test runner's toolchain.
+            tm('new-session', '-d', '-s', 'busy', BASH, '--noprofile', '--norc', '-i')
             time.sleep(0.4)
             tm('send-keys', '-t', 'busy', 'sleep 600', 'Enter')
             time.sleep(1.0)
@@ -276,9 +287,9 @@ def main():
             marker = home / 'self-freeze.done'
             tm('send-keys', '-t', '=busy:', 'C-c', '')
             time.sleep(0.3)
-            tm('send-keys', '-t', '=busy:',
-               "bash -c '%s %s freeze busy; echo $? > %s'" % (BASH, SCRIPT, marker),
-               'Enter')
+            nested = '%s freeze busy; echo $? > %s' % (
+                shlex.join([BASH, SCRIPT]), shlex.quote(str(marker)))
+            tm('send-keys', '-t', '=busy:', shlex.join([BASH, '-c', nested]), 'Enter')
             for _ in range(50):
                 if marker.exists() and marker.read_text().strip():
                     break
