@@ -113,8 +113,8 @@ def main():
                 os.write(fd, b'\x1bOP')
                 until(lambda: str(result).encode() in terminal_output, 'popup did not restore work screen')
                 os.write(fd, b'\r')
-                until(result.exists, 'popup toggle did not return to pending shell input')
-                assert result.read_text() == 'intact'
+                until(lambda: result.exists() and result.read_bytes() == b'intact',
+                      'popup toggle did not return to pending shell input')
                 assert len(rows()) == 1, 'vanilla popup left a sidebar behind'
                 print('PASS: vanilla manual tmux popup, F1 close and pending input preservation')
                 return

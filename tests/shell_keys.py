@@ -88,8 +88,9 @@ def main():
                         send(key)
                         time.sleep(.2)
                         send(b'\r')
-                        until(result.exists, name + ': F-key failed to return pending shell command')
-                        assert result.read_text() == 'preserved'
+                        # Redirection creates the file before printf writes it.
+                        until(lambda: result.exists() and result.read_bytes() == b'preserved',
+                              f'{name}: {topic} failed to preserve the pending shell command')
                     print('PASS: ' + name + ' F1/F2/F6 preserve pending command')
                 else:
                     until(lambda: b'edited' in output, 'Vim not ready')
@@ -106,8 +107,9 @@ def main():
                     send(b'\x1b[17~')
                     time.sleep(.2)
                     send(b'\x1b:wq\r')
-                    until(lambda: (home / 'edited').exists(), 'Vim did not save after F2 toggle')
-                    assert (home / 'edited').read_text() == 'beforeafter\n', 'Vim focus or insert text lost'
+                    edited = home / 'edited'
+                    until(lambda: edited.exists() and edited.read_text() == 'beforeafter\n',
+                          'Vim did not save the expected insert text after F2/F6')
                     print('PASS: standalone Vim F2/F6 preserve insert text and focus')
             except AssertionError as exc:
                 failures.append(name + ': ' + str(exc))
