@@ -108,7 +108,8 @@ SUITES = [
     ('install_keys', [sys.executable, '-B', 'tests/install_keys.py'], needs_installer),
     ('configs_check', [sys.executable, '-B', 'tests/configs_check.py'],
      lambda: absent('awk', 'tr')),
-    ('portability_check', [sys.executable, '-B', 'tests/portability_check.py'], needs_installer),
+    ('portability_check', [sys.executable, '-B', 'tests/portability_check.py'],
+     lambda: needs_installer() or absent_tmux() or absent_editor()),
     ('legacy', [sys.executable, '-m', 'unittest', 'discover', '-s',
                 'legacy/homelab-shell/scripts', '-p', 'test_*.py'], lambda: ''),
     ('pgp_check', [sys.executable, '-B', 'tests/pgp_check.py'], lambda: absent('gpg')),
@@ -161,7 +162,8 @@ def main(patterns):
             sys.stdout.write(done.stdout)
             sys.stderr.write(done.stderr)
         else:
-            results.append((name, 'pass', elapsed, ''))
+            notes = [line for line in done.stdout.splitlines() if line.startswith('SKIP ')]
+            results.append((name, 'pass', elapsed, ' / '.join(notes)))
     print('\n%-20s %-6s %8s  %s' % ('suite', 'result', 'seconds', 'note'))
     print('-' * 64)
     for name, status, elapsed, note in results:

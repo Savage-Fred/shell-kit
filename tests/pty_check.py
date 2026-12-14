@@ -26,7 +26,8 @@ if MODE == 'enhanced':
 def main():
     with tempfile.TemporaryDirectory(prefix='shell-kit-pty-') as folder:
         home = Path(folder)
-        env = dict(os.environ, HOME=folder, TERM='xterm-256color',
+        # A pane can save history after kill-server returns and race HOME cleanup.
+        env = dict(os.environ, HOME=folder, HISTFILE=os.devnull, TERM='xterm-256color',
                    CHEAT_CLIENT='desktop', SHELL='/bin/bash',
                    XDG_CONFIG_HOME=str(home / '.config'),
                    XDG_STATE_HOME=str(home / '.local/state'),

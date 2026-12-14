@@ -199,6 +199,12 @@ with tempfile.TemporaryDirectory(prefix='shell-kit-existing-') as folder:
     (home / '.vim/vimrc').write_text('set number\n')
     command = [BASH, str(ROOT / 'install.sh'), '--components',
                'helpers,references,vim', '--mode', 'vanilla', '--yes']
+    if not (shutil.which('vim') or shutil.which('nvim')):
+        rejected = sp.run(command, env=env, text=True, capture_output=True)
+        assert rejected.returncode and 'needs Vim or Neovim' in rejected.stdout
+        assert target.read_text() == 'alias mine="echo kept"\n'
+        print('SKIP Vim integration: no vim or nvim, verified refusal instead')
+        command[3] = 'helpers,references'
     sp.run(command, env=env, check=True, capture_output=True)
     assert (home / '.bashrc').is_symlink(), 'installer replaced a user symlink'
     assert target.stat().st_mode & 0o777 == 0o600
@@ -214,7 +220,7 @@ with tempfile.TemporaryDirectory(prefix='shell-kit-existing-') as folder:
            env=env, check=True, capture_output=True)
     assert target.read_text() == 'alias mine="echo kept"\n'
     assert (config / 'nvim/init.lua').read_text() == 'vim.g.original_config = 1\n'
-    print('PASS: custom config locations, existing Vim config, symlinks and permissions')
+    print('PASS: custom config locations, symlinks and permissions')
 
 with tempfile.TemporaryDirectory(prefix='shell-kit-shared-rc-') as folder:
     home = Path(folder)
