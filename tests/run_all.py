@@ -161,7 +161,8 @@ def main(patterns):
             sys.stdout.write(done.stdout)
             sys.stderr.write(done.stderr)
         else:
-            results.append((name, 'pass', elapsed, ''))
+            notes = [line for line in done.stdout.splitlines() if line.startswith('SKIP ')]
+            results.append((name, 'pass', elapsed, ' / '.join(notes)))
     print('\n%-20s %-6s %8s  %s' % ('suite', 'result', 'seconds', 'note'))
     print('-' * 64)
     for name, status, elapsed, note in results:
