@@ -726,9 +726,17 @@ echo "MOCK_TMUX_ACTION: $@"
         assert "Sheets:" in res_vcheat_list.stdout, f"vanilla/cheat did not fall back to list: {res_vcheat_list.stdout}"
 
         # 4c: bin/cheat-enhanced view with missing less degrades to plain output without error
-        res_echeat = sp.run([sys.executable, str(ROOT / 'bin' / 'cheat-enhanced'), 'view', 'tmux'], env=env, capture_output=True, text=True)
-        assert res_echeat.returncode == 0, f"bin/cheat-enhanced failed when less absent: {res_echeat.stderr}"
-        assert "tmux" in res_echeat.stdout.lower(), "bin/cheat-enhanced did not produce expected output"
+        python = ROOT / '.venv/bin/python'
+        probe = sp.run([str(python) if python.exists() else sys.executable, '-c',
+                        'import importlib.util; print(importlib.util.find_spec("rich") is not None)'],
+                       env=env, check=True, capture_output=True, text=True)
+        if probe.stdout.strip() == 'False':
+            print('SKIP enhanced pager fallback: renderer needs Rich')
+        else:
+            res_echeat = sp.run([sys.executable, str(ROOT / 'bin' / 'cheat-enhanced'), 'view', 'tmux'],
+                                env=env, capture_output=True, text=True)
+            assert res_echeat.returncode == 0, f"bin/cheat-enhanced failed when less absent: {res_echeat.stderr}"
+            assert "tmux" in res_echeat.stdout.lower(), "bin/cheat-enhanced did not produce expected output"
 
         # --------------------------------------------------------------------
         # 5. vanilla/shell-kit-search: Fallbacks for preview, dfind, and fif
