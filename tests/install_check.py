@@ -136,6 +136,27 @@ with tempfile.TemporaryDirectory(prefix='shell-kit-install-') as folder:
     assert (foreign / 'mine').exists(), 'uninstall removed an unowned component'
     print('PASS: dependency-free install, dry-run, selection, startup, rerun, removal')
 
+with tempfile.TemporaryDirectory(prefix='shell-kit-backup-names-') as folder:
+    home = Path(folder)
+    env = dict(os.environ, HOME=folder, ZDOTDIR=folder)
+    originals = {}
+    for name, base in [('.bashrc', 'startup'), ('.zshrc', '0'), ('.bash_profile', 'manifest.txt')]:
+        target = home / base
+        originals[str(target.resolve())] = data = f'# original {name}\n'.encode()
+        target.write_bytes(data)
+        (home / name).symlink_to(base)
+    sp.run([BASH, str(ROOT / 'install.sh'), '--components', 'helpers', '--yes'],
+           env=env, check=True, capture_output=True)
+    backup, = (home / '.local/state/shell-kit/backups').iterdir()
+    index = dict(row.split('\t') for row in (backup / 'files.tsv').read_text().splitlines())
+    assert {target: (backup / slot).read_bytes() for slot, target in index.items()} == originals
+    manifest = (backup / 'manifest.txt').read_text().splitlines()
+    assert manifest[0].startswith('# shell-kit backup manifest')
+    assert [row.split('\t')[:2] for row in manifest[2:]] == [[path, i] for i, path in index.items()]
+    if shutil.which('sha256sum'):
+        sp.run(['sha256sum', '-c', 'checksums.sha256'], cwd=backup, check=True, capture_output=True)
+    print('PASS: symlink targets cannot overwrite numbered backups or their metadata')
+
 with tempfile.TemporaryDirectory(prefix='shell-kit-conflict-') as folder:
     home = Path(folder)
     env = dict(os.environ, HOME=folder, ZDOTDIR=folder,
