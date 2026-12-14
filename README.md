@@ -237,7 +237,8 @@ bash install.sh --uninstall --dry-run
 bash install.sh --uninstall --yes
 ```
 
-`--components` is the complete desired selection, not an additive package list.
+`--components` takes the complete desired selection on one line. Empty lists
+and empty entries are rejected. Use `--uninstall` to remove all components.
 Required References are included automatically. Omitting other previously
 selected components removes them. `--yes` explicitly approves
 the displayed plan; without it, applying requires a terminal confirmation.

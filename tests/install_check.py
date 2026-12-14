@@ -41,6 +41,17 @@ with tempfile.TemporaryDirectory(prefix='shell-kit-install-') as folder:
     run(*args, '--yes')
     installed = (home / '.bashrc').read_bytes()
     assert b'alias mine=' in installed
+    # A mistyped or unset selection must never silently remove components.
+    state = home / '.local/state/shell-kit/install.tsv'
+    saved = state.read_bytes()
+    for value in ('', ',helpers', 'helpers,', 'helpers,,skill', 'helpers\nreferences'):
+        for flag in ('--dry-run', '--yes'):
+            result = run('--components', value, flag, ok=False)
+            assert result.returncode != 0, (value, flag, result.stdout)
+            assert '--components' in result.stderr
+            assert state.read_bytes() == saved
+            assert (home / '.bashrc').read_bytes() == installed
+            assert (home / '.local/share/shell-kit-runtime/bin/cheat').is_symlink()
     backups = home / '.local/state/shell-kit/backups'
     after_install = sorted(path.name for path in backups.iterdir())
     assert len(after_install) == 1, after_install
