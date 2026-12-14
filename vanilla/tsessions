@@ -244,12 +244,22 @@ case $action in
         if [ -n "${TMUX-}" ]; then exec tmux switch-client -t "$target"; else register_client; exec tmux attach-session -t "$target"; fi
         ;;
     kill)
-        [ -n "$pattern" ] || { printf 'usage: tsessions kill PATTERN\n' >&2; exit 1; }
-        # A colon means the caller is naming a window, which has no pattern
-        # search: tmux target syntax is already exact.
+        [ "$#" = 1 ] && [ -n "$pattern" ] || { printf 'usage: tsessions kill PATTERN | SESSION:WINDOW\n' >&2; exit 1; }
+        # tmux matches prefixes and globs separately on each side of ':'.
+        # An absent window (including a pane-only target) defaults to the active one.
         case $pattern in
-            :*|=*) exec tmux kill-window -t "$pattern" ;;
-            *:*) exec tmux kill-window -t "=$pattern" ;;
+            *:*)
+                session=${pattern%%:*}
+                window=${pattern#*:}
+                window=${window#=}
+                case $window in ''|*.*|*:*) printf 'Expected an exact window name or index\n' >&2; exit 1 ;; esac
+                case $session in
+                    ''|'=') printf 'Missing session name\n' >&2; exit 1 ;;
+                    =*) ;;
+                    *) session="=$session" ;;
+                esac
+                exec tmux kill-window -t "$session:=$window" ;;
+            =*) printf 'Expected SESSION:WINDOW after =\n' >&2; exit 1 ;;
         esac
         name=$(resolve "$pattern") || exit 1
         tmux kill-session -t "=$name" && printf 'Killed session %s\n' "$name"

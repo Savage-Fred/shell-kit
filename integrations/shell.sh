@@ -91,7 +91,7 @@ if ! type tn >/dev/null 2>&1; then
 fi
 if ! type tk >/dev/null 2>&1; then
     function tk {
-        if command -v tsessions >/dev/null 2>&1; then command tsessions kill "${1:?usage: tk PATTERN | SESSION:WINDOW}"
+        if command -v tsessions >/dev/null 2>&1; then command tsessions kill "$@"
         else printf 'tk: needs tsessions; re-run shell-kit install.sh\n' >&2; return 1; fi
     }
 fi
