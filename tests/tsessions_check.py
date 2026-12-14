@@ -158,6 +158,28 @@ def main():
             assert attach('=alpha:0') == 'attach-session -t =alpha:0'
             assert attach('beta', TMUX='%s,0,0' % socket) == 'switch-client -t =beta'
             tm('kill-session', '-t', '=work-old')
+            # tmux normally accepts a unique prefix or glob for the window,
+            # and defaults to the active window if the target ends with ':'.
+            tm('new-session', '-d', '-s', 'project', '-n', 'keep')
+            tm('new-window', '-t', 'project:1', '-n', 'second')
+            for target in ['project:sec', 'project:sec*', 'project:', '=project',
+                           'project:=', 'project:.0', '=project:sec']:
+                assert run('kill', target).returncode != 0, target
+            assert run('kill', 'project', 'second').returncode != 0
+            # The shell wrapper must not discard an unquoted second word.
+            wrapper = sp.run([BASH, '--noprofile', '--norc', '-ic',
+                              '. "$1"; tk project second', 'bash', str(ROOT / 'integrations/shell.sh')],
+                             env=dict(env, SHELL_KIT_COMPONENTS=' tmux ',
+                                      PATH=str(ROOT / 'vanilla') + os.pathsep + env['PATH']),
+                             text=True, capture_output=True)
+            assert wrapper.returncode and 'usage: tsessions kill' in wrapper.stderr, wrapper.stderr
+            assert tm('list-windows', '-t', 'project', '-F', '#{window_name}').stdout.split() == [
+                'keep', 'second']
+            assert run('kill', '=project:second').returncode == 0
+            tm('new-window', '-t', 'project:1', '-n', 'replacement')
+            assert run('kill', 'project:1').returncode == 0
+            assert tm('list-windows', '-t', 'project', '-F', '#{window_name}').stdout.strip() == 'keep'
+            tm('kill-session', '-t', '=project')
             # HOME abbreviation must respect a path boundary: a sibling
             # directory sharing the HOME prefix is not inside HOME.
             sibling = Path(str(home) + 'ow')
