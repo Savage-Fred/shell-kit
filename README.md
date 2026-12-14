@@ -339,8 +339,9 @@ tfreeze project         # suspend the work running in its panes
 tthaw project           # resume it
 ```
 
-For `tk SESSION:WINDOW`, use the exact session and window names or a window
-index. A window prefix, glob, pane selector or empty window is refused.
+For `tk SESSION:WINDOW`, supply the exact session name and either the full
+window name or its index. Both parts are required. Window prefixes, globs
+and pane selectors are refused.
 Quote a target containing spaces so the shell passes one argument.
 
 In enhanced mode `tmenu` is an fzf list: Enter attaches or switches, Ctrl-N

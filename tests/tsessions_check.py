@@ -162,6 +162,14 @@ def main():
             # and defaults to the active window if the target ends with ':'.
             tm('new-session', '-d', '-s', 'project', '-n', 'keep')
             tm('new-window', '-t', 'project:1', '-n', 'second')
+            tm('new-session', '-d', '-s', 'other', '-n', 'keep')
+            tm('new-window', '-t', 'other:1', '-n', 'second')
+            for target in [':second', ':1', '=:second']:
+                refused = run('kill', target)
+                assert refused.returncode and 'Missing session name' in refused.stderr, target
+            assert tm('list-windows', '-t', 'other', '-F', '#{window_name}').stdout.split() == [
+                'keep', 'second']
+            tm('kill-session', '-t', '=other')
             for target in ['project:sec', 'project:sec*', 'project:', '=project',
                            'project:=', 'project:.0', '=project:sec']:
                 assert run('kill', target).returncode != 0, target
