@@ -419,24 +419,25 @@ if [ "${#needs_backup[@]}" -gt 0 ]; then
 
     for i in ${needs_backup[@]+"${needs_backup[@]}"}; do
         target=${targets[$i]}
-        base="${target##*/}"
+        # A resolved basename can be a slot number or even a metadata filename.
+        # Use only the unique slot recorded in files.tsv for storage and checks.
         cp -p "$target" "$backup/$i"
-        cp -p "$target" "$backup/$base"
+        cmp -s "$target" "$backup/$i" || die "Backup verification failed: $target"
         printf '%s\t%s\n' "$i" "$target" >> "$backup/files.tsv"
         size=''
         if has wc; then size=$(wc -c < "$target" 2>/dev/null | tr -d ' ' || :); fi
         [ -n "$size" ] || size=$(awk '{total+=length($0)+1} END{print total+0}' "$target" 2>/dev/null || echo 0)
-        printf '%s\t%s\t%s\n' "$target" "$base" "$size" >> "$backup/manifest.txt"
+        printf '%s\t%s\t%s\n' "$target" "$i" "$size" >> "$backup/manifest.txt"
 
         if has sha256sum; then
-            (cd "$backup" && sha256sum "$base" >> "$backup/checksums.sha256")
+            (cd "$backup" && sha256sum "$i" >> "$backup/checksums.sha256")
         elif has shasum; then
-            (cd "$backup" && shasum -a 256 "$base" >> "$backup/checksums.sha256")
+            (cd "$backup" && shasum -a 256 "$i" >> "$backup/checksums.sha256")
         elif has cksum; then
-            (cd "$backup" && cksum "$base" >> "$backup/checksums.sha256")
+            (cd "$backup" && cksum "$i" >> "$backup/checksums.sha256")
         else
             ck=$(awk '{for(j=1;j<=length;j++) s=(s*31+ord[substr($0,j,1)])%2147483647} END {print s}' "$target" 2>/dev/null || echo 0)
-            printf '%s  %s\n' "$ck" "$base" >> "$backup/checksums.sha256"
+            printf '%s  %s\n' "$ck" "$i" >> "$backup/checksums.sha256"
         fi
     done
 

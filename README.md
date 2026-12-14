@@ -246,7 +246,7 @@ the displayed plan; without it, applying requires a terminal confirmation.
 Managed source blocks preserve the surrounding configuration, dotfile symlinks,
 and permissions. The installer checks all blocks for malformed markers and
 validates destinations before changing configs. Backups and a `files.tsv` index
-are kept in `~/.local/state/shell-kit/backups/install.*`; the index maps each
+are kept in `~/.local/state/shell-kit/backups/YYYYMMDD_HHMMSS`; the index maps each
 numbered backup to the original target path. Do not share these private backups.
 A backup directory is created only when a file is actually replaced, so a rerun
 that changes nothing leaves none; the ten most recent are kept by directory
