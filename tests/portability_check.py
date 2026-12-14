@@ -24,6 +24,8 @@ import sys
 import tempfile
 import time
 
+from run_all import absent_editor, absent_tmux
+
 ROOT = Path(__file__).resolve().parents[1]
 BASH = os.environ.get('SHELL_KIT_TEST_BASH', '/bin/bash')
 
@@ -67,7 +69,7 @@ def check_shell_syntax():
 # ============================================================================
 # Tier 2: Clean-HOME Isolated Install & Uninstall Cycle + Safe Backups + Symlinks
 # ============================================================================
-def check_clean_home_and_nounset():
+def check_clean_home_and_nounset(components):
     log("Tier 2: Testing clean-HOME install/uninstall cycles, safe backups, symlink preservation, and set -u...")
     
     # Part A: AC2 - Clean temporary HOME without pre-existing dotfiles exits 0, subshells load cleanly
@@ -78,7 +80,7 @@ def check_clean_home_and_nounset():
             clean_env.pop(key, None)
 
         install_res = sp.run(
-            [BASH, str(ROOT / 'install.sh'), '--components', 'helpers,references,tmux,vim,skill', '--mode', 'vanilla', '--yes'],
+            [BASH, str(ROOT / 'install.sh'), '--components', components, '--mode', 'vanilla', '--yes'],
             env=clean_env, capture_output=True, text=True
         )
         assert install_res.returncode == 0, f"Clean HOME install failed:\nstdout: {install_res.stdout}\nstderr: {install_res.stderr}"
@@ -115,7 +117,7 @@ def check_clean_home_and_nounset():
 
         # 1. Run install.sh in vanilla mode
         install_res = sp.run(
-            [BASH, str(ROOT / 'install.sh'), '--components', 'helpers,references,tmux,vim,skill', '--mode', 'vanilla', '--yes'],
+            [BASH, str(ROOT / 'install.sh'), '--components', components, '--mode', 'vanilla', '--yes'],
             env=env, capture_output=True, text=True
         )
         assert install_res.returncode == 0, f"install.sh failed:\nstdout: {install_res.stdout}\nstderr: {install_res.stderr}"
@@ -171,7 +173,7 @@ def check_clean_home_and_nounset():
 
         # AC3: Consecutive re-run idempotency
         rerun_res = sp.run(
-            [BASH, str(ROOT / 'install.sh'), '--components', 'helpers,references,tmux,vim,skill', '--mode', 'vanilla', '--yes'],
+            [BASH, str(ROOT / 'install.sh'), '--components', components, '--mode', 'vanilla', '--yes'],
             env=env, capture_output=True, text=True
         )
         assert rerun_res.returncode == 0, f"Consecutive rerun failed:\n{rerun_res.stderr}"
@@ -296,7 +298,7 @@ def hash_directory(directory: Path):
     return hashes
 
 
-def check_idempotency():
+def check_idempotency(components):
     log("Tier 4: Verifying install idempotency across consecutive runs...")
     with tempfile.TemporaryDirectory(prefix='shell-kit-idempotency-') as tmp_home_str:
         tmp_home = Path(tmp_home_str)
@@ -311,7 +313,7 @@ def check_idempotency():
         for key in ('TMUX', 'TMUX_PANE', 'BASH_ENV', 'ENV'):
             env.pop(key, None)
 
-        cmd = [BASH, str(ROOT / 'install.sh'), '--components', 'helpers,references,tmux,vim,skill', '--mode', 'vanilla', '--yes']
+        cmd = [BASH, str(ROOT / 'install.sh'), '--components', components, '--mode', 'vanilla', '--yes']
 
         # First install run
         res1 = sp.run(cmd, env=env, capture_output=True, text=True)
@@ -1070,9 +1072,17 @@ def check_startup_latency_and_noninteractive_hygiene():
 def main():
     log("Starting comprehensive portability and validation test suite...")
     check_shell_syntax()
-    check_clean_home_and_nounset()
+    # Exercise all nine tiers, even when a full install is unavailable.
+    selected = ['helpers', 'references', 'skill']
+    for name, reason in [('tmux', absent_tmux()), ('vim', absent_editor())]:
+        if reason:
+            print(f'SKIP {name} component in install fixtures: {reason}')
+        else:
+            selected.append(name)
+    components = ','.join(selected)
+    check_clean_home_and_nounset(components)
     check_optional_tool_fallbacks()
-    check_idempotency()
+    check_idempotency(components)
     check_bash32_nounset_array_expansion()
     check_batcat_detection_logic()
     check_portable_path_resolution()
